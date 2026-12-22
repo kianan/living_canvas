@@ -37,6 +37,18 @@ Available check commands:
 - `npm run e2e` — run Playwright end-to-end tests
 - `npm run format:check` — check formatting with Prettier (`npm run format` to apply)
 
+## Live version
+
+To deploy the cloud version (Vercel + Supabase), follow the account and environment variable setup in [docs/tickets/P2-00.md](docs/tickets/P2-00.md).
+
+Once deployed, verify the live site with:
+
+```bash
+npm run check:live -- https://<your-deployment-url>
+```
+
+Drawings are stored temporarily in a private bucket and automatically deleted after about two days.
+
 ## Docs
 
 - Architecture and conventions: [CLAUDE.md](CLAUDE.md)
