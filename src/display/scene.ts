@@ -50,6 +50,7 @@ import {
   type SplashOrigin,
   type SplashSpec,
 } from "./splash";
+import { createScreenRateState, stepScreenRate } from "./screenRate";
 import { FrameWindow, isStatsEnabled, StatsOverlay } from "./stats";
 import { scaleImageForTexture, type TextureImageSource } from "./textureScale";
 import {
@@ -709,6 +710,7 @@ export class DisplayScene {
 
   private stagecraft: StagecraftState;
   private qualityState: QualityState = createQualityState();
+  private screenRate = createScreenRateState();
   private currentLook: DisplayLook;
   private reducedMotion: boolean;
   private crowd = 1;
@@ -2400,11 +2402,19 @@ export class DisplayScene {
     ) {
       this.frameWindow.record(now, rawIntervalMs);
       const prevLevel = this.qualityState.level;
-      this.qualityState = stepQuality(
-        this.qualityState,
+      this.screenRate = stepScreenRate(
+        this.screenRate,
+        prevLevel,
         rawIntervalMs,
         rawIntervalMs / 1000,
       );
+      this.qualityState = this.screenRate.limitedByScreen
+        ? createQualityState()
+        : stepQuality(
+            this.qualityState,
+            rawIntervalMs,
+            rawIntervalMs / 1000,
+          );
       if (this.qualityState.level !== prevLevel) {
         this.applyQualitySettings(false);
       }
