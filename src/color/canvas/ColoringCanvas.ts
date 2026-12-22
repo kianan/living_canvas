@@ -4,10 +4,15 @@ import {
   type Point,
   type RectLike,
 } from "./coordinates";
+import { alphaBounds, cropRect, outputSize } from "./crop";
 
 export { CANVAS_SIZE, clientToCanvasPoint, type Point, type RectLike };
 
 export type RgbaPixel = [number, number, number, number];
+
+export interface ExportPngOptions {
+  readonly maxSize?: number;
+}
 
 export interface ParsedTemplateSvg {
   readonly silhouettePathData: string;
@@ -16,6 +21,7 @@ export interface ParsedTemplateSvg {
 
 const DEFAULT_COLOR = "#ef4444";
 const DEFAULT_BRUSH_SIZE = 36;
+const EXPORT_PADDING = 8;
 
 export function parseTemplateSvg(svgString: string): ParsedTemplateSvg {
   const parser = new DOMParser();
@@ -236,6 +242,84 @@ export class ColoringCanvas {
 
     const { data } = this.paintCtx.getImageData(px, py, 1, 1);
     return [data[0], data[1], data[2], data[3]];
+  }
+
+  public async exportPng({
+    maxSize = CANVAS_SIZE,
+  }: ExportPngOptions = {}): Promise<Blob> {
+    if (!Number.isFinite(maxSize) || maxSize < 1) {
+      throw new RangeError("maxSize must be a finite number >= 1");
+    }
+
+    await this.ready;
+
+    const compositeCanvas = document.createElement("canvas");
+    compositeCanvas.width = CANVAS_SIZE;
+    compositeCanvas.height = CANVAS_SIZE;
+    const compositeCtx = compositeCanvas.getContext("2d", {
+      willReadFrequently: true,
+    });
+    if (!compositeCtx) {
+      throw new Error("Could not initialize 2D canvas context for PNG export");
+    }
+
+    // Bottom to top: white silhouette, paint, full outline.
+    compositeCtx.drawImage(this.paperCanvas, 0, 0);
+    compositeCtx.drawImage(this.paintCanvas, 0, 0);
+    compositeCtx.drawImage(this.outlineCanvas, 0, 0);
+
+    const { data } = compositeCtx.getImageData(
+      0,
+      0,
+      CANVAS_SIZE,
+      CANVAS_SIZE,
+    );
+    const bounds = alphaBounds(data, CANVAS_SIZE, CANVAS_SIZE);
+    if (!bounds) {
+      throw new Error("Cannot export PNG: canvas has no visible pixels");
+    }
+
+    const crop = cropRect(bounds, EXPORT_PADDING, CANVAS_SIZE);
+    const target = outputSize(crop.width, crop.height, maxSize);
+    if (target.width <= 0 || target.height <= 0) {
+      throw new Error("Cannot export PNG: computed output size is empty");
+    }
+
+    const outputCanvas = document.createElement("canvas");
+    outputCanvas.width = target.width;
+    outputCanvas.height = target.height;
+    const outputCtx = outputCanvas.getContext("2d");
+    if (!outputCtx) {
+      throw new Error(
+        "Could not initialize output 2D canvas context for PNG export",
+      );
+    }
+
+    outputCtx.imageSmoothingEnabled = true;
+    outputCtx.imageSmoothingQuality = "high";
+    outputCtx.drawImage(
+      compositeCanvas,
+      crop.x,
+      crop.y,
+      crop.width,
+      crop.height,
+      0,
+      0,
+      target.width,
+      target.height,
+    );
+
+    return new Promise<Blob>((resolve, reject) => {
+      outputCanvas.toBlob((blob) => {
+        if (!blob) {
+          reject(
+            new Error("Failed to export PNG: browser returned no image blob"),
+          );
+          return;
+        }
+        resolve(blob);
+      }, "image/png");
+    });
   }
 
   public destroy(): void {
