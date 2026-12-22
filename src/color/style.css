@@ -184,6 +184,7 @@ body {
   width: 100%;
   display: flex;
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 8px;
@@ -231,6 +232,11 @@ body {
   height: 28px;
 }
 
+.action-icon {
+  width: 26px;
+  height: 26px;
+}
+
 .swatch-btn {
   position: relative;
   width: 56px;
@@ -250,9 +256,23 @@ body {
 }
 
 .tool-mode-btn,
-.brush-btn {
+.brush-btn,
+.action-btn {
   width: 56px;
   height: 56px;
+}
+
+.action-btn:active:not(:disabled) {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0369a1;
+}
+
+.action-btn:disabled {
+  background: #f1f5f9;
+  color: #94a3b8;
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .tool-mode-btn[aria-pressed="true"],
@@ -469,8 +489,8 @@ body {
 @media (orientation: portrait) and (max-width: 680px) {
   .color-header {
     gap: 8px;
-    padding: max(4px, env(safe-area-inset-top))
-      max(10px, env(safe-area-inset-right)) 4px
+    padding: max(3px, env(safe-area-inset-top))
+      max(10px, env(safe-area-inset-right)) 3px
       max(10px, env(safe-area-inset-left));
   }
 
@@ -483,38 +503,38 @@ body {
   }
 
   .color-workspace {
-    gap: 6px;
-    padding: 6px max(4px, env(safe-area-inset-right))
-      max(6px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+    gap: 4px;
+    padding: 4px max(4px, env(safe-area-inset-right))
+      max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
   }
 
   .canvas-frame {
-    padding: 4px;
+    padding: 2px;
     border-radius: 14px;
   }
 
   .controls-panel {
     max-width: 100%;
-    gap: 6px;
+    gap: 4px;
   }
 
   .toolbar-panel {
-    padding: 6px;
-    gap: 6px;
+    padding: 4px;
+    gap: 4px;
     border-radius: 16px;
   }
 
   .toolbar {
-    gap: 6px 8px;
+    gap: 4px 6px;
   }
 
   .swatch-group {
     grid-template-columns: repeat(5, 56px);
-    gap: 6px 8px;
+    gap: 4px 8px;
   }
 
   .swatch-btn[aria-pressed="true"] {
-    transform: scale(1.08);
+    transform: scale(1.06);
   }
 
   .tools-group,
@@ -523,7 +543,7 @@ body {
   }
 
   .actions-row {
-    gap: 6px;
+    gap: 4px;
   }
 
   .send-panel {

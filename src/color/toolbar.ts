@@ -1,5 +1,11 @@
-import type { ColoringCanvas } from "./canvas/ColoringCanvas";
-import { createBrushIcon, createClearIcon } from "./icons";
+import type { CanvasTool, ColoringCanvas } from "./canvas/ColoringCanvas";
+import {
+  createBrushIcon,
+  createClearIcon,
+  createEraserIcon,
+  createRedoIcon,
+  createUndoIcon,
+} from "./icons";
 
 export interface ColorSwatch {
   readonly name: string;
@@ -41,15 +47,27 @@ export interface BuiltToolbar {
   readonly toolbar: HTMLElement;
   readonly toolsGroup: HTMLElement;
   readonly actionsRow: HTMLElement;
+  readonly undoButton: HTMLButtonElement;
+  readonly redoButton: HTMLButtonElement;
   readonly clearButton: HTMLButtonElement;
+  syncState(locked: boolean): void;
+}
+
+export interface BuildToolbarOptions {
+  readonly canAct?: () => boolean;
 }
 
 export function buildToolbar(
   canvas: ColoringCanvas,
-  onClearClick: () => void,
+  options: BuildToolbarOptions = {},
 ): BuiltToolbar {
+  const canAct = options.canAct ?? (() => true);
   canvas.setColor(INITIAL_COLOR);
   canvas.setBrushSize(INITIAL_BRUSH_SIZE);
+  canvas.setTool("brush");
+
+  let activeTool: CanvasTool = "brush";
+  let lastPaintingTool: Exclude<CanvasTool, "eraser"> = "brush";
 
   const panel = document.createElement("aside");
   panel.className = "toolbar-panel";
@@ -89,6 +107,46 @@ export function buildToolbar(
     }
   };
 
+  const brushToolButton = document.createElement("button");
+  brushToolButton.type = "button";
+  brushToolButton.className = "tool-btn tool-mode-btn";
+  brushToolButton.dataset.tool = "brush";
+  brushToolButton.setAttribute("aria-label", "Brush");
+  brushToolButton.setAttribute("aria-pressed", "true");
+  brushToolButton.append(createBrushIcon());
+
+  const eraserToolButton = document.createElement("button");
+  eraserToolButton.type = "button";
+  eraserToolButton.className = "tool-btn tool-mode-btn";
+  eraserToolButton.dataset.tool = "eraser";
+  eraserToolButton.setAttribute("aria-label", "Eraser");
+  eraserToolButton.setAttribute("aria-pressed", "false");
+  eraserToolButton.append(createEraserIcon());
+
+  const selectTool = (tool: CanvasTool): void => {
+    activeTool = tool;
+    if (tool !== "eraser") {
+      lastPaintingTool = tool;
+    }
+    canvas.setTool(tool);
+    brushToolButton.setAttribute(
+      "aria-pressed",
+      tool === "brush" ? "true" : "false",
+    );
+    eraserToolButton.setAttribute(
+      "aria-pressed",
+      tool === "eraser" ? "true" : "false",
+    );
+  };
+
+  brushToolButton.addEventListener("click", () => {
+    selectTool("brush");
+  });
+  eraserToolButton.addEventListener("click", () => {
+    selectTool("eraser");
+  });
+  toolsGroup.append(brushToolButton, eraserToolButton);
+
   for (let i = 0; i < COLOR_SWATCHES.length; i += 1) {
     const swatch = COLOR_SWATCHES[i];
     const button = document.createElement("button");
@@ -108,23 +166,14 @@ export function buildToolbar(
       for (const other of swatchButtons) {
         other.setAttribute("aria-pressed", other === button ? "true" : "false");
       }
+      if (activeTool === "eraser") {
+        selectTool(lastPaintingTool);
+      }
     });
 
     swatchButtons.push(button);
     swatchGroup.append(button);
   }
-
-  const brushToolButton = document.createElement("button");
-  brushToolButton.type = "button";
-  brushToolButton.className = "tool-btn tool-mode-btn";
-  brushToolButton.dataset.tool = "brush";
-  brushToolButton.setAttribute("aria-label", "Brush");
-  brushToolButton.setAttribute("aria-pressed", "true");
-  brushToolButton.append(createBrushIcon());
-  brushToolButton.addEventListener("click", () => {
-    brushToolButton.setAttribute("aria-pressed", "true");
-  });
-  toolsGroup.append(brushToolButton);
 
   for (let i = 0; i < BRUSH_OPTIONS.length; i += 1) {
     const option = BRUSH_OPTIONS[i];
@@ -164,6 +213,30 @@ export function buildToolbar(
   actionsRow.setAttribute("role", "group");
   actionsRow.setAttribute("aria-label", "Actions");
 
+  const undoButton = document.createElement("button");
+  undoButton.type = "button";
+  undoButton.className = "tool-btn action-btn undo-btn";
+  undoButton.dataset.action = "undo";
+  undoButton.setAttribute("aria-label", "Undo");
+  undoButton.disabled = true;
+  undoButton.append(createUndoIcon());
+  undoButton.addEventListener("click", () => {
+    if (!canAct()) return;
+    canvas.undo();
+  });
+
+  const redoButton = document.createElement("button");
+  redoButton.type = "button";
+  redoButton.className = "tool-btn action-btn redo-btn";
+  redoButton.dataset.action = "redo";
+  redoButton.setAttribute("aria-label", "Put back");
+  redoButton.disabled = true;
+  redoButton.append(createRedoIcon());
+  redoButton.addEventListener("click", () => {
+    if (!canAct()) return;
+    canvas.redo();
+  });
+
   const clearButton = document.createElement("button");
   clearButton.type = "button";
   clearButton.className = "tool-btn clear-btn";
@@ -172,12 +245,49 @@ export function buildToolbar(
   clearLabel.textContent = "Clear";
   clearButton.append(createClearIcon(), clearLabel);
   clearButton.addEventListener("click", () => {
-    onClearClick();
+    if (!canAct()) return;
+    canvas.clear();
   });
 
-  actionsRow.append(clearButton);
+  const syncState = (locked: boolean): void => {
+    clearButton.disabled = locked;
+    undoButton.disabled = locked || !canvas.canUndo();
+    redoButton.disabled = locked || !canvas.canRedo();
+  };
+
+  window.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) {
+      return;
+    }
+    if (event.key.toLowerCase() !== "z") {
+      return;
+    }
+    if (!canvas.isEnabled()) {
+      return;
+    }
+    event.preventDefault();
+    if (event.shiftKey) {
+      if (canvas.canRedo() && canAct()) {
+        canvas.redo();
+      }
+    } else if (canvas.canUndo() && canAct()) {
+      canvas.undo();
+    }
+  });
+
+  actionsRow.append(undoButton, redoButton, clearButton);
   toolbar.append(swatchGroup, toolsGroup, brushGroup);
   panel.append(toolbar, actionsRow);
+  syncState(false);
 
-  return { panel, toolbar, toolsGroup, actionsRow, clearButton };
+  return {
+    panel,
+    toolbar,
+    toolsGroup,
+    actionsRow,
+    undoButton,
+    redoButton,
+    clearButton,
+    syncState,
+  };
 }

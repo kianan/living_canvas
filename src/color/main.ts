@@ -8,7 +8,7 @@ import type { ThemeManifest } from "../shared/types";
 import { ColoringCanvas } from "./canvas/ColoringCanvas";
 import { createSendFlow, type SendFlow } from "./sendFlow";
 import { loadTemplateSvg } from "./template";
-import { buildToolbar } from "./toolbar";
+import { buildToolbar, type BuiltToolbar } from "./toolbar";
 
 const SCAN_MESSAGE_TEXT = "Scan the QR code on the big screen to start";
 const TEMPLATE_ERROR_TEXT =
@@ -95,13 +95,19 @@ async function initColorPage(
     const svgString = await loadTemplateSvg(theme.name, templateId);
     const canvasSurface = box("canvas-surface");
     let sendFlow: SendFlow | null = null;
+    let toolbar: BuiltToolbar | null = null;
     const canvas = new ColoringCanvas(svgString, canvasSurface, {
-      onChange: () => sendFlow?.syncCanvasState(),
+      onChange: () => {
+        sendFlow?.syncCanvasState();
+        toolbar?.syncState(sendFlow?.isLocked() ?? false);
+      },
     });
-    const { panel: toolbarPanel, clearButton } = buildToolbar(canvas, () => {
-      if (sendFlow?.isLocked()) return;
-      sendFlow?.clearError();
-      canvas.clear();
+    toolbar = buildToolbar(canvas, {
+      canAct: () => {
+        if (sendFlow?.isLocked()) return false;
+        sendFlow?.clearError();
+        return true;
+      },
     });
     await canvas.ready;
     canvasSurface.dataset.testid = "canvas";
@@ -109,20 +115,17 @@ async function initColorPage(
     const workspace = document.createElement("section");
     workspace.className = "color-workspace";
     workspace.setAttribute("aria-label", "Coloring workspace");
-
     sendFlow = createSendFlow({
       canvas,
       sessionId,
       templateId,
       workspace,
-      onLockChange: (locked) => {
-        clearButton.disabled = locked;
-      },
+      onLockChange: (locked) => toolbar?.syncState(locked),
     });
 
     workspace.append(
       box("canvas-slot", box("canvas-frame", canvasSurface)),
-      box("controls-panel", toolbarPanel, sendFlow.sendPanel),
+      box("controls-panel", toolbar.panel, sendFlow.sendPanel),
     );
     app.append(workspace);
     registerTestHooks({ canvas });

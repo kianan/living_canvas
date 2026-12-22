@@ -86,6 +86,7 @@ export function createSendFlow({
     drawingId = newId();
     sendState = "idle";
     canvas.clear();
+    canvas.resetHistory();
     updateControls();
   };
 

@@ -51,6 +51,58 @@ export function createBrushIcon(): SVGSVGElement {
   return svg;
 }
 
+export function createEraserIcon(): SVGSVGElement {
+  const svg = createIconRoot("btn-icon tool-icon");
+  const strokeAttrs = {
+    stroke: "currentColor",
+    "stroke-width": "2",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+  };
+  appendPath(
+    svg,
+    "m7 21-4.3-4.3a2 2 0 0 1 0-2.8L13.6 3a2 2 0 0 1 2.8 0l4.9 4.9a2 2 0 0 1 0 2.8L11 21H7Z",
+    strokeAttrs,
+  );
+  appendPath(
+    svg,
+    "m13.6 3 7.7 7.7L15 17 7.3 9.3 13.6 3Z",
+    {
+      ...strokeAttrs,
+      fill: "currentColor",
+      "fill-opacity": "0.2",
+    },
+  );
+  appendPath(svg, "M11 21h10", strokeAttrs);
+  return svg;
+}
+
+export function createUndoIcon(): SVGSVGElement {
+  const svg = createIconRoot("btn-icon action-icon");
+  const strokeAttrs = {
+    stroke: "currentColor",
+    "stroke-width": "2.2",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+  };
+  appendPath(svg, "M9 14 4 9l5-5", strokeAttrs);
+  appendPath(svg, "M4 9h10.5a5.5 5.5 0 0 1 0 11H11", strokeAttrs);
+  return svg;
+}
+
+export function createRedoIcon(): SVGSVGElement {
+  const svg = createIconRoot("btn-icon action-icon");
+  const strokeAttrs = {
+    stroke: "currentColor",
+    "stroke-width": "2.2",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+  };
+  appendPath(svg, "m15 14 5-5-5-5", strokeAttrs);
+  appendPath(svg, "M20 9H9.5a5.5 5.5 0 0 0 0 11H13", strokeAttrs);
+  return svg;
+}
+
 export function createClearIcon(): SVGSVGElement {
   const svg = createIconRoot("btn-icon clear-icon");
   const strokeAttrs = {
