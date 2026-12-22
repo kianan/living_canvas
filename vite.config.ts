@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { fakeApiPlugin } from "./server/fakeApi.js";
 
 function resolveHtml(relativePath: string): string {
   const pathname = decodeURIComponent(
@@ -8,6 +9,7 @@ function resolveHtml(relativePath: string): string {
 }
 
 export default defineConfig({
+  plugins: [fakeApiPlugin()],
   build: {
     rolldownOptions: {
       input: {

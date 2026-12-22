@@ -1,3 +1,4 @@
+import { CloudTransport } from "./transports/cloud";
 import { LocalTransport } from "./transports/local";
 import type { Drawing } from "./types";
 
@@ -13,19 +14,26 @@ export interface DrawingTransport {
   subscribe(sessionId: string, onDrawing: (d: Drawing) => void): () => void;
 }
 
-let sharedTransport: DrawingTransport | null = null;
+let sharedLocalTransport: LocalTransport | null = null;
+let sharedCloudTransport: CloudTransport | null = null;
 
 export function getTransport(): DrawingTransport {
   const rawMode: unknown = import.meta.env.VITE_TRANSPORT;
   const mode = typeof rawMode === "string" ? rawMode : undefined;
 
-  if (mode !== undefined && mode !== "" && mode !== "local") {
-    throw new Error(`Unsupported transport: "${mode}"`);
+  if (mode === undefined || mode === "" || mode === "local") {
+    if (!sharedLocalTransport) {
+      sharedLocalTransport = new LocalTransport();
+    }
+    return sharedLocalTransport;
   }
 
-  if (!sharedTransport) {
-    sharedTransport = new LocalTransport();
+  if (mode === "cloud") {
+    if (!sharedCloudTransport) {
+      sharedCloudTransport = new CloudTransport();
+    }
+    return sharedCloudTransport;
   }
 
-  return sharedTransport;
+  throw new Error(`Unsupported transport: "${mode}"`);
 }
