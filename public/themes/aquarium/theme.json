@@ -7,5 +7,5 @@
   },
   "maxOnScreen": 30,
   "motion": "swim",
-  "templates": ["fish-basic"]
+  "templates": ["fish-basic", "fish-puffer", "fish-angel", "fish-shark"]
 }

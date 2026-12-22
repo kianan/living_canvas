@@ -128,7 +128,19 @@ async function initColorPage(
       box("controls-panel", toolbar.panel, sendFlow.sendPanel),
     );
     app.append(workspace);
-    registerTestHooks({ canvas });
+
+    let activeCanvas = canvas;
+    registerTestHooks({
+      canvas: activeCanvas,
+      loadTemplate: async (nextTemplateId: string): Promise<void> => {
+        const nextSvg = await loadTemplateSvg(theme.name, nextTemplateId);
+        activeCanvas.destroy();
+        const nextCanvas = new ColoringCanvas(nextSvg, canvasSurface);
+        await nextCanvas.ready;
+        activeCanvas = nextCanvas;
+        registerTestHooks({ canvas: nextCanvas });
+      },
+    });
   } catch {
     showStatus(app, "template-error", TEMPLATE_ERROR_TEXT);
   }
