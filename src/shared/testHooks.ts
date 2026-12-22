@@ -21,6 +21,7 @@ export interface LivingCanvasTestHooks {
   canvas?: ColoringCanvas;
   display?: DisplayTestHook;
   transport?: DrawingTransport;
+  loadTemplate?: (templateId: string) => Promise<void>;
 }
 
 declare global {
