@@ -1,11 +1,14 @@
 import { getTransport } from "../shared/transport";
 import type { ColoringCanvas } from "./canvas/ColoringCanvas";
-import { createSendIcon } from "./icons";
+import { createBubbleIcon, createSendIcon } from "./icons";
 
 const SEND_BUTTON_TEXT = "Send to aquarium";
 const SENT_MESSAGE_TEXT = "Your fish is swimming! 🐟";
 const COLOR_ANOTHER_TEXT = "Color another";
 const SEND_ERROR_TEXT = "Oops, try again";
+const GOODBYE_REDUCED_DURATION_MS = 2_500;
+const GOODBYE_FALLBACK_DURATION_MS = 2_700;
+const GOODBYE_BUBBLE_COUNT = 5;
 
 type SendState = "idle" | "sending" | "sent";
 
@@ -20,6 +23,8 @@ export interface SendFlowOptions {
   readonly getFishInfo: () => CurrentFishInfo;
   readonly workspace: HTMLElement;
   readonly onLockChange: (locked: boolean) => void;
+  readonly onBeforeSend?: (info: CurrentFishInfo) => Promise<void> | void;
+  readonly onSent?: (info: CurrentFishInfo) => Promise<void> | void;
   readonly onColorAnother?: (sentTemplateId: string) => void;
 }
 
@@ -36,12 +41,15 @@ export function createSendFlow({
   getFishInfo,
   workspace,
   onLockChange,
+  onBeforeSend,
+  onSent,
   onColorAnother,
 }: SendFlowOptions): SendFlow {
   let sendState: SendState = "idle";
   let lastSentTemplateId: string | null = null;
   let activeErrorEl: HTMLElement | null = null;
   let activeSentOverlay: HTMLElement | null = null;
+  let cleanupGoodbye: (() => void) | null = null;
 
   const sendButton = document.createElement("button");
   sendButton.type = "button";
@@ -88,22 +96,56 @@ export function createSendFlow({
   const handleColorAnother = (): void => {
     const sentTemplateId = lastSentTemplateId;
     lastSentTemplateId = null;
+    cleanupGoodbye?.();
+    cleanupGoodbye = null;
     activeSentOverlay?.remove();
     activeSentOverlay = null;
     clearError();
-    sendState = "idle";
     canvas.clear();
     canvas.resetHistory();
+    sendState = "idle";
     updateControls();
     if (sentTemplateId !== null) {
       onColorAnother?.(sentTemplateId);
     }
   };
 
-  const showSentOverlay = (): void => {
+  const showSentOverlay = (exportedPng: Blob): void => {
+    cleanupGoodbye?.();
+    cleanupGoodbye = null;
     activeSentOverlay?.remove();
+
     const overlay = document.createElement("div");
-    overlay.className = "sent-overlay";
+    overlay.className = "sent-overlay is-goodbye";
+
+    const goodbyeUrl = URL.createObjectURL(exportedPng);
+
+    const goodbyeStage = document.createElement("div");
+    goodbyeStage.className = "goodbye-stage";
+    goodbyeStage.dataset.testid = "goodbye";
+    goodbyeStage.setAttribute("aria-hidden", "true");
+
+    const bubbles = document.createElement("div");
+    bubbles.className = "goodbye-bubbles";
+    for (let i = 1; i <= GOODBYE_BUBBLE_COUNT; i += 1) {
+      const bubble = document.createElement("span");
+      bubble.className = `goodbye-bubble goodbye-bubble--${i}`;
+      bubble.append(createBubbleIcon());
+      bubbles.append(bubble);
+    }
+
+    const fishTrack = document.createElement("div");
+    fishTrack.className = "goodbye-fish-track";
+
+    const fishImg = document.createElement("img");
+    fishImg.className = "goodbye-fish";
+    fishImg.dataset.testid = "goodbye-fish";
+    fishImg.src = goodbyeUrl;
+    fishImg.alt = "";
+    fishImg.draggable = false;
+
+    fishTrack.append(fishImg);
+    goodbyeStage.append(bubbles, fishTrack);
 
     const card = document.createElement("div");
     card.className = "sent-card";
@@ -120,9 +162,49 @@ export function createSendFlow({
     colorAnotherButton.addEventListener("click", handleColorAnother);
 
     card.append(message, colorAnotherButton);
-    overlay.append(card);
+    overlay.append(goodbyeStage, card);
     workspace.append(overlay);
     activeSentOverlay = overlay;
+
+    let cleaned = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+
+    const finishGoodbye = (): void => {
+      if (cleaned) {
+        return;
+      }
+      cleaned = true;
+      if (timerId !== null) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+      fishTrack.removeEventListener("animationend", handleAnimationEnd);
+      goodbyeStage.remove();
+      overlay.classList.remove("is-goodbye");
+      URL.revokeObjectURL(goodbyeUrl);
+      if (cleanupGoodbye === finishGoodbye) {
+        cleanupGoodbye = null;
+      }
+    };
+
+    const handleAnimationEnd = (event: AnimationEvent): void => {
+      if (event.target === fishTrack) {
+        finishGoodbye();
+      }
+    };
+
+    fishTrack.addEventListener("animationend", handleAnimationEnd);
+
+    const reducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    timerId = setTimeout(
+      finishGoodbye,
+      reducedMotion
+        ? GOODBYE_REDUCED_DURATION_MS
+        : GOODBYE_FALLBACK_DURATION_MS,
+    );
+    cleanupGoodbye = finishGoodbye;
   };
 
   const handleSend = async (): Promise<void> => {
@@ -130,13 +212,21 @@ export function createSendFlow({
       return;
     }
 
-    const { templateId, drawingId } = getFishInfo();
+    const info = getFishInfo();
+    const { templateId, drawingId } = info;
     sendState = "sending";
     clearError();
     updateControls();
 
     try {
-      const png = await canvas.exportPng();
+      await onBeforeSend?.(info);
+    } catch {
+      // Draft persistence is best-effort; never block sending.
+    }
+
+    let png: Blob;
+    try {
+      png = await canvas.exportPng();
       const transport = getTransport();
       await transport.submit(sessionId, png, {
         id: drawingId,
@@ -149,10 +239,16 @@ export function createSendFlow({
       return;
     }
 
+    try {
+      await onSent?.(info);
+    } catch {
+      // Draft cleanup is best-effort.
+    }
+
     lastSentTemplateId = templateId;
     sendState = "sent";
     updateControls();
-    showSentOverlay();
+    showSentOverlay(png);
   };
 
   sendButton.addEventListener("click", () => {

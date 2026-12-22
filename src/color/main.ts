@@ -6,6 +6,11 @@ import { loadTheme } from "../shared/theme";
 import { getTransport } from "../shared/transport";
 import type { ThemeManifest } from "../shared/types";
 import { ColoringCanvas } from "./canvas/ColoringCanvas";
+import {
+  createDraftAutoSaver,
+  DraftStore,
+  type DraftAutoSaver,
+} from "./drafts";
 import { createFishChooser } from "./fishChooser";
 import { createSendFlow, type SendFlow } from "./sendFlow";
 import { loadTemplateSvg } from "./template";
@@ -89,16 +94,43 @@ async function initColorPage(
   }
 
   try {
-    const svgString = await loadTemplateSvg(theme.name, firstTemplateId);
+    const draftStore = new DraftStore();
+    await draftStore.pruneOldDrafts();
+    const tankDrafts = await draftStore.loadTankDrafts(sessionId);
+
+    let initialTemplateId = firstTemplateId;
+    let svgString: string;
+    const rememberedId = tankDrafts.activeTemplateId;
+    if (rememberedId && theme.templates.includes(rememberedId)) {
+      try {
+        svgString = await loadTemplateSvg(theme.name, rememberedId);
+        initialTemplateId = rememberedId;
+      } catch {
+        svgString = await loadTemplateSvg(theme.name, firstTemplateId);
+      }
+    } else {
+      svgString = await loadTemplateSvg(theme.name, firstTemplateId);
+    }
+
     const canvasSurface = box("canvas-surface");
     let sendFlow: SendFlow | null = null;
     let toolbar: BuiltToolbar | null = null;
+    let autoSaver: DraftAutoSaver | null = null;
     const syncUi = (): void => {
       sendFlow?.syncCanvasState();
       toolbar?.syncState(sendFlow?.isLocked() ?? false);
     };
     const canvas = new ColoringCanvas(svgString, canvasSurface, {
       onChange: syncUi,
+      onStrokeStart: () => {
+        autoSaver?.onStrokeStart();
+      },
+      onStrokeEnd: () => {
+        autoSaver?.onStrokeEnd();
+      },
+      onPaintCommit: () => {
+        autoSaver?.onPaintCommit();
+      },
     });
     toolbar = buildToolbar(canvas, {
       canAct: () => {
@@ -108,6 +140,14 @@ async function initColorPage(
       },
     });
     await canvas.ready;
+
+    const initialDraft = tankDrafts.drafts.find(
+      (draft) => draft.templateId === initialTemplateId,
+    );
+    if (initialDraft) {
+      await canvas.restorePaintPng(initialDraft.png);
+    }
+
     canvasSurface.dataset.testid = "canvas";
 
     const workspace = document.createElement("section");
@@ -124,14 +164,39 @@ async function initColorPage(
       canvasSurface,
       canvas,
       themeName: theme.name,
-      initialTemplateId: firstTemplateId,
+      initialTemplateId,
       initialSvgString: svgString,
       allTemplateIds: theme.templates,
+      restoredDrafts: tankDrafts.drafts,
       isLocked: () => sendFlow?.isLocked() ?? false,
-      onBeforeSwitch: () => sendFlow?.clearError(),
-      onAfterSwitch: syncUi,
+      onBeforeSwitch: async () => {
+        sendFlow?.clearError();
+        await autoSaver?.flushAsync();
+      },
+      onAfterSwitch: (nextTemplateId) => {
+        autoSaver?.onTemplateChanged(nextTemplateId);
+        syncUi();
+      },
     });
     if (fishChooser.button) canvasArea.prepend(fishChooser.button);
+
+    autoSaver = createDraftAutoSaver({
+      store: draftStore,
+      sessionId,
+      isStrokeInProgress: () => canvas.isStrokeInProgress(),
+      isLocked: () => sendFlow?.isLocked() ?? false,
+      isEmpty: () => canvas.isEmpty(),
+      getFishInfo: () => ({
+        templateId: fishChooser.getCurrentTemplateId(),
+        drawingId: fishChooser.getCurrentDrawingId(),
+      }),
+      exportPaintPng: () => canvas.exportPaintPng(),
+      exportPaintPngSync: () => canvas.exportPaintPngSync(),
+    });
+    for (const draft of tankDrafts.drafts) {
+      autoSaver.markRestored(draft.templateId);
+    }
+    autoSaver.attachLifecycleListeners();
 
     sendFlow = createSendFlow({
       canvas,
@@ -145,11 +210,18 @@ async function initColorPage(
         toolbar?.syncState(locked);
         fishChooser.syncLocked(locked);
       },
+      onBeforeSend: async () => {
+        await autoSaver?.ensureSavedBeforeSend();
+      },
+      onSent: async (info) => {
+        await autoSaver?.markSent(info.templateId);
+      },
       onColorAnother: (sentId) => {
         fishChooser.resetSentFish(sentId);
         fishChooser.openAfterSend();
       },
     });
+    syncUi();
 
     workspace.append(
       canvasArea,
