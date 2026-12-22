@@ -67,7 +67,11 @@ export interface DraftStoreOptions {
   readonly dbName?: string;
   readonly now?: () => number;
   readonly openDatabase?: () => Promise<IDBPDatabase<DraftsDB>>;
+  readonly openTimeoutMs?: number;
 }
+
+/** Safari sometimes never answers when a database is opened. */
+const OPEN_TIMEOUT_MS = 2_000;
 
 function draftKey(sessionId: string, templateId: string): string {
   return `${sessionId}:${templateId}`;
@@ -108,14 +112,36 @@ export class DraftStore {
   private readonly openDatabase?: () => Promise<IDBPDatabase<DraftsDB>>;
   private dbPromise: Promise<IDBPDatabase<DraftsDB>> | null = null;
   private openDbInstance: IDBPDatabase<DraftsDB> | null = null;
+  private readonly openTimeoutMs: number;
+  private gaveUp = false;
 
   constructor(options: DraftStoreOptions = {}) {
     this.dbName = options.dbName ?? DRAFT_DB_NAME;
     this.now = options.now ?? (() => Date.now());
     this.openDatabase = options.openDatabase;
+    this.openTimeoutMs = options.openTimeoutMs ?? OPEN_TIMEOUT_MS;
   }
 
-  private getDb(): Promise<IDBPDatabase<DraftsDB>> {
+  /** Opens the database, or gives up for good so that nothing waits for it twice. */
+  private async getDb(): Promise<IDBPDatabase<DraftsDB>> {
+    if (this.gaveUp) {
+      throw new Error("Draft storage is not answering");
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        this.gaveUp = true;
+        reject(new Error("Draft storage is not answering"));
+      }, this.openTimeoutMs);
+    });
+    try {
+      return await Promise.race([this.openOnce(), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private openOnce(): Promise<IDBPDatabase<DraftsDB>> {
     if (!this.dbPromise) {
       const opening = this.openDatabase
         ? this.openDatabase()

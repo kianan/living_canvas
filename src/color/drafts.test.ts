@@ -366,3 +366,28 @@ describe("DraftStore", () => {
     autoSaver.dispose();
   });
 });
+
+describe("storage that never answers", () => {
+  it("gives up once, so the page and sending are never blocked", async () => {
+    let opened = 0;
+    const store = new DraftStore({
+      openTimeoutMs: 30,
+      openDatabase: () => {
+        opened += 1;
+        return new Promise(() => undefined);
+      },
+    });
+
+    const started = Date.now();
+    await store.pruneOldDrafts();
+    expect(await store.loadTankDrafts("tank")).toEqual({
+      activeTemplateId: null,
+      drafts: [],
+    });
+    await store.saveActiveTemplate("tank", "fish-basic");
+    await store.deleteDraft("tank", "fish-basic");
+
+    expect(opened).toBe(1);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+});
