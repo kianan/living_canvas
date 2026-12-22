@@ -12,6 +12,7 @@ import {
   BODY_WAVE_Z_SCALE,
   stepWavePhase,
 } from "./bodyWave";
+import { crowdScale, easeCrowdScale } from "./crowd";
 import type { SwimBounds, SwimHeading } from "./swimmer";
 import {
   computeTurnAngle,
@@ -356,6 +357,7 @@ export class DisplayScene {
   private readonly loadingIds = new Set<string>();
 
   private reducedMotion: boolean;
+  private crowd = 1;
   private generation = 0;
   private nextAddedOrder = 0;
   private lastFrameTime: number | null = null;
@@ -518,12 +520,14 @@ export class DisplayScene {
       maxBobAmplitude: MAX_BOB_AMPLITUDE,
       minBobFrequency: MIN_BOB_FREQUENCY,
       maxBobFrequency: MAX_BOB_FREQUENCY,
-      getBoundsAtDepth: (z) => this.getBoundsAtDepth(z, width, height),
+      getBoundsAtDepth: (z) =>
+        this.getBoundsAtDepth(z, width * this.crowd, height * this.crowd),
       overrides: options,
     });
 
     mesh.position.set(swimmer.x, swimmer.y, swimmer.z);
     mesh.rotation.y = meshRotationY(swimmer, noseDir);
+    mesh.scale.setScalar(this.crowd);
 
     const entry: FishEntry = {
       id: drawing.id,
@@ -587,13 +591,13 @@ export class DisplayScene {
         y: entry.swimmer.y,
         z: entry.swimmer.z,
         turn: entry.swimmer.turn,
-        width: entry.width,
-        height: entry.height,
+        width: entry.width * this.crowd,
+        height: entry.height * this.crowd,
         heading: entry.swimmer.heading,
         screenX: (projected.x * 0.5 + 0.5) * viewWidth,
         screenY: (-projected.y * 0.5 + 0.5) * viewHeight,
-        screenWidth: entry.width * pxPerUnit,
-        screenHeight: entry.height * pxPerUnit,
+        screenWidth: entry.width * this.crowd * pxPerUnit,
+        screenHeight: entry.height * this.crowd * pxPerUnit,
       };
     });
   }
@@ -723,6 +727,11 @@ export class DisplayScene {
     const dt = Math.min(Math.max(rawDt, 0), MAX_DT_SECONDS);
 
     if (dt > 0) {
+      this.crowd = easeCrowdScale(
+        this.crowd,
+        crowdScale(this.fishEntries.length),
+        dt,
+      );
       const stepDt = this.reducedMotion
         ? dt * REDUCED_MOTION_SPEED_SCALE
         : dt;
@@ -730,8 +739,8 @@ export class DisplayScene {
       for (const entry of this.fishEntries) {
         const bounds = this.getBoundsAtDepth(
           entry.swimmer.z,
-          entry.width,
-          entry.height,
+          entry.width * this.crowd,
+          entry.height * this.crowd,
         );
         const swimmerInput = this.reducedMotion
           ? { ...entry.swimmer, bobAmplitude: 0 }
@@ -755,6 +764,7 @@ export class DisplayScene {
           entry.swimmer.z,
         );
         entry.mesh.rotation.y = meshRotationY(entry.swimmer, entry.noseDir);
+        entry.mesh.scale.setScalar(this.crowd);
       }
     }
 
