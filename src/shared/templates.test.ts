@@ -106,13 +106,18 @@ const manifest = themeManifestSchema.parse(
 );
 
 describe("aquarium templates validation", () => {
-  it("lists fish-basic first followed by fish-puffer, fish-angel, and fish-shark", () => {
+  it("lists the four fish followed by turtle, jellyfish, octopus, seahorse, and crab", () => {
     expect(manifest.templates[0]).toBe("fish-basic");
     expect(manifest.templates).toEqual([
       "fish-basic",
       "fish-puffer",
       "fish-angel",
       "fish-shark",
+      "turtle",
+      "jellyfish",
+      "octopus",
+      "seahorse",
+      "crab",
     ]);
   });
 
@@ -125,8 +130,8 @@ describe("aquarium templates validation", () => {
         );
         const meta = templateMetaSchema.parse(JSON.parse(rawMeta));
 
-        expect(meta.facing).toBe("right");
-        expect(meta.swimAxis).toBe("x");
+        expect(["right", "front"]).toContain(meta.facing);
+        expect(["x", "y"]).toContain(meta.swimAxis);
         expect(meta.baseSize).toBeGreaterThanOrEqual(0.7);
         expect(meta.baseSize).toBeLessThanOrEqual(1.5);
         expect(meta.bend).toBeGreaterThanOrEqual(0);
