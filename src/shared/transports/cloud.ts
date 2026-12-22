@@ -3,10 +3,17 @@ import { newId } from "../id";
 import { isValidSessionId } from "../session";
 import type { DrawingMeta, DrawingTransport } from "../transport";
 import type { Drawing } from "../types";
+import {
+  connectLiveSignal,
+  type LiveSignalChannel,
+  type LiveSignalClient,
+} from "./liveSignal";
 
 const DEFAULT_API_PATH = "/api/drawings";
 const DEFAULT_SUBMIT_TIMEOUT_MS = 20_000;
+const DEFAULT_LIST_TIMEOUT_MS = 15_000;
 const DEFAULT_POLL_INTERVAL_MS = 10_000;
+const DEFAULT_CONNECTED_POLL_INTERVAL_MS = 60_000;
 
 export const drawingSchema = z.object({
   id: z.string().min(1),
@@ -49,13 +56,22 @@ export type FetchLike = (
   init?: RequestInit,
 ) => Promise<Response>;
 
+export interface SupabaseModuleLike {
+  createClient(url: string, key: string): LiveSignalClient;
+}
+
 export interface CloudTransportOptions {
   fetch?: FetchLike;
   apiPath?: string;
   submitTimeoutMs?: number;
+  listTimeoutMs?: number;
   pollIntervalMs?: number;
+  connectedPollIntervalMs?: number;
   document?: VisibilityDocument | null;
   window?: OnlineWindow | null;
+  supabaseUrl?: string;
+  supabasePublishableKey?: string;
+  loadSupabase?: () => Promise<SupabaseModuleLike>;
 }
 
 interface SubscriptionState {
@@ -142,13 +158,26 @@ function parseListResponse(data: unknown): Drawing[] {
   return parsed.data.drawings;
 }
 
+function readNonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 export class CloudTransport implements DrawingTransport {
   private readonly customFetch?: FetchLike;
   private readonly apiPath: string;
   private readonly submitTimeoutMs: number;
+  private readonly listTimeoutMs: number;
   private readonly pollIntervalMs: number;
+  private readonly connectedPollIntervalMs: number;
   private readonly documentOverride?: VisibilityDocument | null;
   private readonly windowOverride?: OnlineWindow | null;
+  private readonly supabaseUrlOverride?: string;
+  private readonly supabasePublishableKeyOverride?: string;
+  private readonly customLoadSupabase?: () => Promise<SupabaseModuleLike>;
 
   private readonly listedIds = new Map<string, Set<string>>();
   private readonly subscriptions = new Map<string, Set<SubscriptionState>>();
@@ -157,9 +186,15 @@ export class CloudTransport implements DrawingTransport {
     this.customFetch = options.fetch;
     this.apiPath = options.apiPath ?? DEFAULT_API_PATH;
     this.submitTimeoutMs = options.submitTimeoutMs ?? DEFAULT_SUBMIT_TIMEOUT_MS;
+    this.listTimeoutMs = options.listTimeoutMs ?? DEFAULT_LIST_TIMEOUT_MS;
     this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+    this.connectedPollIntervalMs =
+      options.connectedPollIntervalMs ?? DEFAULT_CONNECTED_POLL_INTERVAL_MS;
     this.documentOverride = options.document;
     this.windowOverride = options.window;
+    this.supabaseUrlOverride = options.supabaseUrl;
+    this.supabasePublishableKeyOverride = options.supabasePublishableKey;
+    this.customLoadSupabase = options.loadSupabase;
   }
 
   private callFetch(input: string, init?: RequestInit): Promise<Response> {
@@ -183,24 +218,85 @@ export class CloudTransport implements DrawingTransport {
     return typeof window !== "undefined" ? window : null;
   }
 
+  private resolveSupabaseConfig(): { url: string; key: string } | null {
+    const rawUrl: unknown =
+      this.supabaseUrlOverride !== undefined
+        ? this.supabaseUrlOverride
+        : import.meta.env.VITE_SUPABASE_URL;
+    const rawKey: unknown =
+      this.supabasePublishableKeyOverride !== undefined
+        ? this.supabasePublishableKeyOverride
+        : import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+
+    const url = readNonEmptyString(rawUrl);
+    const key = readNonEmptyString(rawKey);
+    if (!url || !key) {
+      return null;
+    }
+    return { url, key };
+  }
+
   private async fetchList(
     sessionId: string,
-    signal?: AbortSignal,
+    externalSignal?: AbortSignal,
   ): Promise<Drawing[]> {
     const params = new URLSearchParams({ s: sessionId });
     const url = `${this.apiPath}?${params.toString()}`;
-    const init: RequestInit = signal
-      ? { method: "GET", signal }
-      : { method: "GET" };
 
-    const response = await this.callFetch(url, init);
-    if (!response.ok) {
-      const code = await extractErrorCode(response);
-      throw new CloudTransportError(response.status, code);
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const requestWork = (async (): Promise<Drawing[]> => {
+      const response = await this.callFetch(url, {
+        method: "GET",
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        const code = await extractErrorCode(response);
+        throw new CloudTransportError(response.status, code);
+      }
+
+      const data = await parseJsonResponse(response);
+      return parseListResponse(data);
+    })();
+
+    // Prevent unhandled rejections if timeout or abort settles before requestWork rejects.
+    void requestWork.catch(() => undefined);
+
+    let onExternalAbort: (() => void) | undefined;
+
+    const cancelPromise = new Promise<never>((_, reject) => {
+      if (externalSignal?.aborted) {
+        controller.abort();
+        reject(new Error("Drawing list aborted"));
+        return;
+      }
+
+      onExternalAbort = (): void => {
+        controller.abort();
+        reject(new Error("Drawing list aborted"));
+      };
+      externalSignal?.addEventListener("abort", onExternalAbort, {
+        once: true,
+      });
+
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error("Drawing list timed out"));
+      }, this.listTimeoutMs);
+    });
+
+    try {
+      return await Promise.race([requestWork, cancelPromise]);
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+      if (externalSignal && onExternalAbort) {
+        externalSignal.removeEventListener("abort", onExternalAbort);
+      }
     }
-
-    const data = await parseJsonResponse(response);
-    return parseListResponse(data);
   }
 
   private recordListedIds(
@@ -375,12 +471,105 @@ export class CloudTransport implements DrawingTransport {
       triggerCheck();
     };
 
-    const timerId = setInterval(() => {
-      triggerCheck();
-    }, this.pollIntervalMs);
+    let pollTimerId: ReturnType<typeof setInterval> | null = null;
+    let currentPollMs = -1;
+
+    const setPollInterval = (intervalMs: number): void => {
+      if (!state.active || currentPollMs === intervalMs) {
+        return;
+      }
+      if (pollTimerId !== null) {
+        clearInterval(pollTimerId);
+      }
+      currentPollMs = intervalMs;
+      pollTimerId = setInterval(() => {
+        triggerCheck();
+      }, intervalMs);
+    };
+
+    setPollInterval(this.pollIntervalMs);
 
     doc?.addEventListener("visibilitychange", handleVisibilityChange);
     win?.addEventListener("online", handleOnline);
+
+    let disconnectLiveSignal: (() => void) | null = null;
+    const supabaseConfig = this.resolveSupabaseConfig();
+
+    if (supabaseConfig) {
+      const loadSupabaseModule = async (): Promise<SupabaseModuleLike> => {
+        if (this.customLoadSupabase) {
+          return this.customLoadSupabase();
+        }
+        const mod = await import("@supabase/supabase-js");
+        return {
+          createClient(url, key) {
+            const client = mod.createClient(url, key, {
+              auth: {
+                persistSession: false,
+                autoRefreshToken: false,
+                detectSessionInUrl: false,
+              },
+            });
+            return {
+              channel(name: string) {
+                const ch = client.channel(name);
+                const wrapper: LiveSignalChannel = {
+                  on(type, filter, callback) {
+                    ch.on(type, filter, () => {
+                      callback();
+                    });
+                    return wrapper;
+                  },
+                  subscribe(callback) {
+                    return ch.subscribe((status) => {
+                      callback?.(status);
+                    });
+                  },
+                  unsubscribe() {
+                    return client.removeChannel(ch);
+                  },
+                };
+                return wrapper;
+              },
+            };
+          },
+        };
+      };
+
+      void loadSupabaseModule()
+        .then((supabaseModule) => {
+          if (!state.active) {
+            return;
+          }
+          const disconnect = connectLiveSignal({
+            sessionId,
+            onSignal: triggerCheck,
+            createClient: () =>
+              supabaseModule.createClient(
+                supabaseConfig.url,
+                supabaseConfig.key,
+              ),
+            onConnectionChange: (isConnected) => {
+              if (!state.active) {
+                return;
+              }
+              setPollInterval(
+                isConnected
+                  ? this.connectedPollIntervalMs
+                  : this.pollIntervalMs,
+              );
+            },
+          });
+          if (!state.active) {
+            disconnect();
+            return;
+          }
+          disconnectLiveSignal = disconnect;
+        })
+        .catch(() => {
+          // If the dynamic import fails, polling continues uninterrupted.
+        });
+    }
 
     return () => {
       if (!state.active) {
@@ -388,9 +577,16 @@ export class CloudTransport implements DrawingTransport {
       }
       state.active = false;
       state.pendingCheck = false;
-      clearInterval(timerId);
+      if (pollTimerId !== null) {
+        clearInterval(pollTimerId);
+        pollTimerId = null;
+      }
       doc?.removeEventListener("visibilitychange", handleVisibilityChange);
       win?.removeEventListener("online", handleOnline);
+
+      const disconnect = disconnectLiveSignal;
+      disconnectLiveSignal = null;
+      disconnect?.();
 
       const controller = state.controller;
       state.controller = null;

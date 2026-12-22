@@ -7,7 +7,9 @@ import {
   CloudTransport,
   CloudTransportError,
   type FetchLike,
+  type SupabaseModuleLike,
 } from "./cloud";
+import type { LiveSignalChannel, LiveSignalClient } from "./liveSignal";
 
 class FakeDocument extends EventTarget {
   visibilityState: DocumentVisibilityState = "visible";
@@ -737,6 +739,494 @@ describe("CloudTransport", () => {
           // noop
         }),
       ).toThrow();
+    });
+  });
+
+  describe("list timeout", () => {
+    it("aborts and rejects list() after 15 s when fetch never resolves", async () => {
+      vi.useFakeTimers();
+
+      const sessionId = newId();
+      let capturedSignal: AbortSignal | undefined;
+
+      const fakeFetch = vi.fn<FetchLike>((_input, init) => {
+        capturedSignal = init?.signal ?? undefined;
+        return new Promise<Response>(() => {
+          // Never resolves.
+        });
+      });
+
+      const transport = new CloudTransport({ fetch: fakeFetch });
+      const listPromise = transport.list(sessionId);
+
+      let caught: unknown = null;
+      const settled = listPromise.then(
+        () => {
+          throw new Error("Expected list() to time out after 15 s");
+        },
+        (err: unknown) => {
+          caught = err;
+        },
+      );
+
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(caught).toBeNull();
+      expect(capturedSignal?.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await settled;
+
+      expect(caught).toBeInstanceOf(Error);
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("aborts and rejects list() after 15 s when response body never completes", async () => {
+      vi.useFakeTimers();
+
+      const sessionId = newId();
+      let capturedSignal: AbortSignal | undefined;
+
+      const fakeFetch = vi.fn<FetchLike>(async (_input, init) => {
+        capturedSignal = init?.signal ?? undefined;
+        return new Response(
+          new ReadableStream({
+            start() {
+              // Simulate Wi-Fi drop mid-body: never enqueue or close.
+            },
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json; charset=utf-8" },
+          },
+        );
+      });
+
+      const transport = new CloudTransport({ fetch: fakeFetch });
+      const listPromise = transport.list(sessionId);
+
+      let caught: unknown = null;
+      const settled = listPromise.then(
+        () => {
+          throw new Error("Expected hanging body in list() to time out");
+        },
+        (err: unknown) => {
+          caught = err;
+        },
+      );
+
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(caught).toBeNull();
+      expect(capturedSignal?.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await settled;
+
+      expect(caught).toBeInstanceOf(Error);
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("aborts a hanging check after 15 s and allows the next check to deliver new drawings", async () => {
+      vi.useFakeTimers();
+
+      const sessionId = newId();
+      const d1 = makeDrawing(sessionId, {
+        createdAt: "2026-12-22T12:00:01.000Z",
+      });
+
+      let attempt = 0;
+      let firstSignal: AbortSignal | undefined;
+
+      const fakeFetch = vi.fn<FetchLike>((_input, init) => {
+        attempt += 1;
+        if (attempt === 1) {
+          firstSignal = init?.signal ?? undefined;
+          return new Promise<Response>(() => {
+            // Never resolves.
+          });
+        }
+        return Promise.resolve(jsonResponse({ drawings: [d1] }));
+      });
+
+      const transport = new CloudTransport({
+        fetch: fakeFetch,
+        document: new FakeDocument(),
+        window: new FakeWindow(),
+      });
+
+      const delivered: Drawing[] = [];
+      const unsub = transport.subscribe(sessionId, (d) => {
+        delivered.push(d);
+      });
+      cleanups.push(unsub);
+
+      // Poll #1 starts at 10 s and hangs.
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(fakeFetch).toHaveBeenCalledTimes(1);
+      expect(firstSignal?.aborted).toBe(false);
+
+      // At 24.999 s (14.999 s into poll #1), poll #1 is still in flight
+      // (poll #2 at 20 s was coalesced as pending).
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(fakeFetch).toHaveBeenCalledTimes(1);
+      expect(firstSignal?.aborted).toBe(false);
+      expect(delivered).toEqual([]);
+
+      // At 25 s (15 s after poll #1 started), poll #1 aborts and the queued next check delivers d1.
+      await vi.advanceTimersByTimeAsync(1);
+      await flushAsync();
+
+      expect(firstSignal?.aborted).toBe(true);
+      expect(fakeFetch).toHaveBeenCalledTimes(2);
+      expect(delivered.map((d) => d.id)).toEqual([d1.id]);
+    });
+
+    it("aborts a check whose response body hangs after 15 s and delivers on the next check", async () => {
+      vi.useFakeTimers();
+
+      const sessionId = newId();
+      const d1 = makeDrawing(sessionId, {
+        createdAt: "2026-12-22T12:00:01.000Z",
+      });
+
+      let attempt = 0;
+      let firstSignal: AbortSignal | undefined;
+
+      const fakeFetch = vi.fn<FetchLike>(async (_input, init) => {
+        attempt += 1;
+        if (attempt === 1) {
+          firstSignal = init?.signal ?? undefined;
+          return new Response(
+            new ReadableStream({
+              start() {
+                // Body never completes.
+              },
+            }),
+            {
+              status: 200,
+              headers: { "Content-Type": "application/json; charset=utf-8" },
+            },
+          );
+        }
+        return jsonResponse({ drawings: [d1] });
+      });
+
+      const transport = new CloudTransport({
+        fetch: fakeFetch,
+        document: new FakeDocument(),
+        window: new FakeWindow(),
+      });
+
+      const delivered: Drawing[] = [];
+      const unsub = transport.subscribe(sessionId, (d) => {
+        delivered.push(d);
+      });
+      cleanups.push(unsub);
+
+      // Start check via checkNow at t = 0 with body hanging.
+      transport.checkNow(sessionId);
+      await flushAsync();
+      expect(fakeFetch).toHaveBeenCalledTimes(1);
+      expect(firstSignal?.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(firstSignal?.aborted).toBe(false);
+      expect(delivered).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await flushAsync();
+      expect(firstSignal?.aborted).toBe(true);
+      expect(fakeFetch).toHaveBeenCalledTimes(2);
+      expect(delivered.map((d) => d.id)).toEqual([d1.id]);
+    });
+  });
+
+  describe("live signal integration", () => {
+    interface FakeLiveChannel extends LiveSignalChannel {
+      readonly name: string;
+      emitMessage(payload?: unknown): void;
+      emitStatus(status: string): void;
+    }
+
+    function createFakeSupabaseModule(): {
+      module: SupabaseModuleLike;
+      channels: FakeLiveChannel[];
+      removedChannels: FakeLiveChannel[];
+      createClientSpy: ReturnType<
+        typeof vi.fn<(url: string, key: string) => LiveSignalClient>
+      >;
+    } {
+      const channels: FakeLiveChannel[] = [];
+      const removedChannels: FakeLiveChannel[] = [];
+
+      const createClientSpy = vi.fn<
+        (url: string, key: string) => LiveSignalClient
+      >(() => ({
+        channel(name: string): LiveSignalChannel {
+          let onMsg: ((payload?: unknown) => void) | null = null;
+          let onStatus: ((status: string) => void) | null = null;
+
+          const ch: FakeLiveChannel = {
+            name,
+            on(_type, _filter, callback) {
+              onMsg = callback as (payload?: unknown) => void;
+              return ch;
+            },
+            subscribe(callback) {
+              onStatus = callback ?? null;
+              return ch;
+            },
+            unsubscribe() {
+              removedChannels.push(ch);
+              return Promise.resolve("ok");
+            },
+            emitMessage(payload?: unknown) {
+              onMsg?.(payload);
+            },
+            emitStatus(status: string) {
+              onStatus?.(status);
+            },
+          };
+
+          channels.push(ch);
+          return ch;
+        },
+        removeChannel(ch: LiveSignalChannel) {
+          removedChannels.push(ch as FakeLiveChannel);
+          return Promise.resolve("ok");
+        },
+      }));
+
+      return {
+        module: { createClient: createClientSpy },
+        channels,
+        removedChannels,
+        createClientSpy,
+      };
+    }
+
+    it("does not load Supabase when env vars are missing or incomplete", async () => {
+      vi.useFakeTimers();
+
+      const sessionId = newId();
+      const fakeFetch = vi.fn<FetchLike>(async () =>
+        jsonResponse({ drawings: [] }),
+      );
+      const loadSupabase = vi.fn<() => Promise<SupabaseModuleLike>>();
+
+      // Neither var set.
+      vi.stubEnv("VITE_SUPABASE_URL", "");
+      vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "");
+
+      const transport = new CloudTransport({
+        fetch: fakeFetch,
+        document: new FakeDocument(),
+        window: new FakeWindow(),
+        loadSupabase,
+      });
+
+      const unsub1 = transport.subscribe(sessionId, () => undefined);
+      cleanups.push(unsub1);
+      await flushAsync();
+      expect(loadSupabase).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(fakeFetch).toHaveBeenCalledTimes(1);
+      unsub1();
+
+      // Only URL set, no key.
+      vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
+      vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "");
+
+      const unsub2 = transport.subscribe(sessionId, () => undefined);
+      cleanups.push(unsub2);
+      await flushAsync();
+      expect(loadSupabase).not.toHaveBeenCalled();
+      unsub2();
+    });
+
+    it("polls every 10 s when disconnected, every 60 s when connected, reacts to broadcast messages, and cleans up on unsubscribe", async () => {
+      vi.useFakeTimers();
+
+      vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
+      vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_fake_key");
+
+      const sessionId = newId();
+      const d1 = makeDrawing(sessionId, {
+        createdAt: "2026-12-22T12:00:01.000Z",
+      });
+      const d2 = makeDrawing(sessionId, {
+        createdAt: "2026-12-22T12:00:02.000Z",
+      });
+
+      let currentDrawings: Drawing[] = [];
+      const fakeFetch = vi.fn<FetchLike>(async () =>
+        jsonResponse({ drawings: currentDrawings }),
+      );
+
+      const fakeSupabase = createFakeSupabaseModule();
+      const loadSupabase = vi.fn(async () => fakeSupabase.module);
+
+      const transport = new CloudTransport({
+        fetch: fakeFetch,
+        document: new FakeDocument(),
+        window: new FakeWindow(),
+        loadSupabase,
+      });
+
+      const delivered: Drawing[] = [];
+      const unsub = transport.subscribe(sessionId, (d) => {
+        delivered.push(d);
+      });
+      cleanups.push(unsub);
+
+      await flushAsync();
+      expect(loadSupabase).toHaveBeenCalledTimes(1);
+      expect(fakeSupabase.createClientSpy).toHaveBeenCalledWith(
+        "https://example.supabase.co",
+        "sb_publishable_fake_key",
+      );
+      expect(fakeSupabase.channels).toHaveLength(1);
+      expect(fakeSupabase.channels[0].name).toBe(
+        `tank:${sessionId.toLowerCase()}`,
+      );
+
+      // Disconnected: polls every 10 s.
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(fakeFetch).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(fakeFetch).toHaveBeenCalledTimes(2);
+
+      // Connected: triggers an immediate check and switches poll interval to 60 s.
+      currentDrawings = [d1];
+      fakeSupabase.channels[0].emitStatus("SUBSCRIBED");
+      await flushAsync();
+      expect(fakeFetch).toHaveBeenCalledTimes(3);
+      expect(delivered.map((d) => d.id)).toEqual([d1.id]);
+
+      // Advance past 1 s throttle, then receive a broadcast message -> immediate check.
+      await vi.advanceTimersByTimeAsync(1_000);
+      currentDrawings = [d1, d2];
+      fakeSupabase.channels[0].emitMessage({ hostile: "<script>" });
+      await flushAsync();
+      expect(fakeFetch).toHaveBeenCalledTimes(4);
+      expect(delivered.map((d) => d.id)).toEqual([d1.id, d2.id]);
+
+      // Connected interval is 60 s from the time it connected (1 s already elapsed -> 58.999 s left).
+      await vi.advanceTimersByTimeAsync(58_999);
+      expect(fakeFetch).toHaveBeenCalledTimes(4);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fakeFetch).toHaveBeenCalledTimes(5);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fakeFetch).toHaveBeenCalledTimes(6);
+
+      // Disconnected again: switches back to 10 s polling.
+      fakeSupabase.channels[0].emitStatus("CLOSED");
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(fakeFetch).toHaveBeenCalledTimes(6);
+      // Note: liveSignal reconnected after 5 s creating channel #2 (not subscribed yet).
+      expect(fakeSupabase.channels).toHaveLength(2);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fakeFetch).toHaveBeenCalledTimes(7);
+
+      // Unsubscribe closes active channel and clears all timers.
+      unsub();
+      expect(fakeSupabase.removedChannels).toHaveLength(2);
+      expect(vi.getTimerCount()).toBe(0);
+
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(fakeFetch).toHaveBeenCalledTimes(7);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("leaves no open connection or timers when unsubscribing before the dynamic import finishes", async () => {
+      vi.useFakeTimers();
+
+      vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
+      vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_fake_key");
+
+      const sessionId = newId();
+      const fakeFetch = vi.fn<FetchLike>(async () =>
+        jsonResponse({ drawings: [] }),
+      );
+      const importDeferred = createDeferred<SupabaseModuleLike>();
+      const fakeSupabase = createFakeSupabaseModule();
+      const loadSupabase = vi.fn(() => importDeferred.promise);
+
+      const transport = new CloudTransport({
+        fetch: fakeFetch,
+        document: new FakeDocument(),
+        window: new FakeWindow(),
+        loadSupabase,
+      });
+
+      const unsub = transport.subscribe(sessionId, () => undefined);
+      expect(loadSupabase).toHaveBeenCalledTimes(1);
+
+      // Unsubscribe before the dynamic import resolves.
+      unsub();
+      expect(vi.getTimerCount()).toBe(0);
+
+      // Resolve the import afterwards -> no client or channel should be created.
+      importDeferred.resolve(fakeSupabase.module);
+      await flushAsync();
+
+      expect(fakeSupabase.createClientSpy).not.toHaveBeenCalled();
+      expect(fakeSupabase.channels).toHaveLength(0);
+      expect(vi.getTimerCount()).toBe(0);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fakeFetch).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("continues 10 s polling when dynamic import fails", async () => {
+      vi.useFakeTimers();
+
+      const consoleErrorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+
+      vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
+      vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_fake_key");
+
+      const sessionId = newId();
+      const d1 = makeDrawing(sessionId, {
+        createdAt: "2026-12-22T12:00:01.000Z",
+      });
+      const fakeFetch = vi.fn<FetchLike>(async () =>
+        jsonResponse({ drawings: [d1] }),
+      );
+      const loadSupabase = vi.fn(async () => {
+        throw new Error("chunk load failed");
+      });
+
+      const transport = new CloudTransport({
+        fetch: fakeFetch,
+        document: new FakeDocument(),
+        window: new FakeWindow(),
+        loadSupabase,
+      });
+
+      const delivered: Drawing[] = [];
+      const unsub = transport.subscribe(sessionId, (d) => {
+        delivered.push(d);
+      });
+      cleanups.push(unsub);
+
+      await flushAsync();
+      expect(loadSupabase).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(fakeFetch).toHaveBeenCalledTimes(1);
+      expect(delivered.map((d) => d.id)).toEqual([d1.id]);
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+
+      consoleErrorSpy.mockRestore();
     });
   });
 });
