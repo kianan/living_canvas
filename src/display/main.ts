@@ -184,16 +184,13 @@ if (isTestMode()) {
 void applySession(getOrCreateSessionId(storage));
 
 window.addEventListener("keydown", (event) => {
-  if (
-    event.repeat ||
-    event.ctrlKey ||
-    event.metaKey ||
-    event.altKey ||
-    event.shiftKey
-  ) {
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
     return;
   }
-  if (event.key.toLowerCase() === "n") {
+  const key = event.key.toLowerCase();
+  if (key === "n" && !event.shiftKey) {
     void startNewTank();
+  } else if (key === "l") {
+    activeScene?.toggleLook();
   }
 });
