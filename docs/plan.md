@@ -61,15 +61,23 @@ Goal: a four-year-old can color and send a fish without help.
 
 **Phase 3 demo:** hand a child the iPad, say nothing, and watch.
 
-## Phase 4 — A living 3D aquarium  *(outline)*
-Three.js is already in use (flat drawings in a 3D scene). This phase makes it look and move like 3D.
-- Spike: flat card vs inflated silhouette vs real 3D model, judged on the projector (🧑 decides).
-- Swim motion module (path + body bend), depth/size variety, arrival splash.
-- **More animals** (user request, 2026-12-22): e.g. turtle, jellyfish, octopus, seahorse, crab. Each needs an
-  outline template and its own way of moving (`motion` per template, not only per theme). 🧑 picks the list.
-- On-screen cap; oldest fish swim away. Bubbles, light rays, fog.
-- Performance budget: 60 fps with 40 animals (debug stats overlay).
-- Tuning after seeing it on the projector: fish size, speed, brush sizes (user: fine for now).
+## Phase 4 — A living 3D aquarium
+Goal: the animals look alive, and there are more of them.
+
+| Ticket | Title | Depends |
+|---|---|---|
+| P4-01 🤖 | Bodies that bend, real turns, right sizes | P3-07 |
+| P4-02 🤖🧑 | Flat or puffy? (`L` switches; you choose on the projector) | P4-01 |
+| P4-03 🤖 | Hello and goodbye on the big screen | P4-01 |
+| P4-04 🤖 | Living water: rays, sand, seaweed, bubbles | P4-03 |
+| P4-05 🤖 | Every animal moves its own way | P4-04 |
+| P4-06 🤖 | Turtle, jellyfish, octopus, seahorse, crab | P4-05, ideally P3-08 |
+| P4-07 🤖 | Smooth all evening (60 fps with 40 animals) | P4-06 |
+| P4-08 🧑 | An evening with the projector | P4-07 |
+
+Decided: no hand-made 3D models. Each animal would need its own model and another way of coloring.
+
+**Phase 4 demo:** lights off, projector on, everyone sends an animal.
 
 ## Phase 5 — Themes  *(outline)*
 Theme registry, theme switch on the display, admin hotkeys, a second theme (sky / birds).
