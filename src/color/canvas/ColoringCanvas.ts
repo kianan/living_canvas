@@ -5,6 +5,7 @@ import {
   type RectLike,
 } from "./coordinates";
 import { alphaBounds, cropRect, outputSize } from "./crop";
+import { encodePng, pngDataUrlToArrayBuffer } from "./encodePng";
 import {
   History,
   clampHistoryRect,
@@ -189,19 +190,6 @@ function loadImage(src: string): Promise<HTMLImageElement> {
     };
     img.src = src;
   });
-}
-
-function pngDataUrlToArrayBuffer(dataUrl: string): ArrayBuffer | null {
-  const prefix = "data:image/png;base64,";
-  if (!dataUrl.startsWith(prefix)) {
-    return null;
-  }
-  const binary = atob(dataUrl.slice(prefix.length));
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes.buffer;
 }
 
 export class ColoringCanvas {
@@ -389,9 +377,7 @@ export class ColoringCanvas {
     if (this.destroyed || this.isEmpty()) {
       return null;
     }
-    const blob = await new Promise<Blob | null>((resolve) => {
-      this.paintCanvas.toBlob((result) => resolve(result), "image/png");
-    });
+    const blob = await encodePng(this.paintCanvas);
     if (!blob) {
       return null;
     }
@@ -792,17 +778,11 @@ export class ColoringCanvas {
       target.height,
     );
 
-    return new Promise<Blob>((resolve, reject) => {
-      outputCanvas.toBlob((blob) => {
-        if (!blob) {
-          reject(
-            new Error("Failed to export PNG: browser returned no image blob"),
-          );
-          return;
-        }
-        resolve(blob);
-      }, "image/png");
-    });
+    const blob = await encodePng(outputCanvas);
+    if (!blob) {
+      throw new Error("Failed to export PNG: browser returned no image blob");
+    }
+    return blob;
   }
 
   public destroy(): void {
