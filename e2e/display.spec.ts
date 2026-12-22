@@ -5,6 +5,7 @@ const VALID_PNG_DATA_URL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
 
 const BROKEN_IMAGE_DATA_URL = "data:image/png;base64,not-a-valid-png";
+const CORRUPT_PNG_DATA_URL = "data:image/png;base64,AAAA";
 
 function makeDrawing(id: string, imageUrl = VALID_PNG_DATA_URL): Drawing {
   return {
@@ -113,7 +114,7 @@ test("clear() removes all fish and broken image URLs leave count unchanged witho
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 
   const result = await page.evaluate(
-    async ({ validDrawing, brokenDrawing }) => {
+    async ({ validDrawing, brokenDrawing, corruptDrawing }) => {
       const display = window.__lc?.display;
       if (!display) {
         throw new Error("window.__lc.display is not registered");
@@ -124,6 +125,9 @@ test("clear() removes all fish and broken image URLs leave count unchanged witho
 
       await display.addDrawing(brokenDrawing);
       const countAfterBroken = display.count();
+
+      await display.addDrawing(corruptDrawing);
+      const countAfterCorrupt = display.count();
 
       display.clear();
       const countAfterClear = display.count();
@@ -140,6 +144,7 @@ test("clear() removes all fish and broken image URLs leave count unchanged witho
       return {
         countAfterValid,
         countAfterBroken,
+        countAfterCorrupt,
         countAfterClear,
         idsAfterClear,
         countAfterClearWhileLoading,
@@ -148,11 +153,13 @@ test("clear() removes all fish and broken image URLs leave count unchanged witho
     {
       validDrawing: makeDrawing("valid-1", VALID_PNG_DATA_URL),
       brokenDrawing: makeDrawing("broken-1", BROKEN_IMAGE_DATA_URL),
+      corruptDrawing: makeDrawing("corrupt-1", CORRUPT_PNG_DATA_URL),
     },
   );
 
   expect(result.countAfterValid).toBe(1);
   expect(result.countAfterBroken).toBe(1);
+  expect(result.countAfterCorrupt).toBe(1);
   expect(result.countAfterClear).toBe(0);
   expect(result.idsAfterClear).toEqual([]);
   expect(result.countAfterClearWhileLoading).toBe(0);
