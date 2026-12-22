@@ -1,0 +1,7 @@
+{
+  "facing": "front",
+  "swimAxis": "x",
+  "baseSize": 0.9,
+  "bend": 0.1,
+  "motion": "walk"
+}
