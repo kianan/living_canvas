@@ -237,6 +237,10 @@ export class PointerPolicy {
     this.activePointerType = null;
   }
 
+  public clearPenCooldown(): void {
+    this.lastPenUpTime = null;
+  }
+
   public reset(): void {
     this.activePointerId = null;
     this.activePointerType = null;

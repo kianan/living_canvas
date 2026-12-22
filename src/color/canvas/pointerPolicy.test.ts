@@ -158,6 +158,51 @@ describe("PointerPolicy", () => {
     ).toBe("start");
   });
 
+  it("clearPenCooldown ends the post-Pencil touch cooldown without interrupting an active Pencil stroke", () => {
+    const policy = new PointerPolicy();
+    const pen = makeEvent({
+      pointerId: 10,
+      pointerType: "pen",
+      timeStamp: 1000,
+    });
+
+    expect(policy.onPointerDown(pen)).toBe("start");
+    policy.clearPenCooldown();
+
+    // While the Pencil is still down, touches remain ignored.
+    expect(
+      policy.onPointerDown(
+        makeEvent({
+          pointerId: 11,
+          pointerType: "touch",
+          timeStamp: 1050,
+        }),
+      ),
+    ).toBe("ignore");
+
+    // Lifting the Pencil starts the 1 s cooldown normally.
+    expect(policy.onPointerUp({ ...pen, timeStamp: 1200 })).toBe(true);
+    expect(
+      policy.onPointerDown(
+        makeEvent({
+          pointerId: 12,
+          pointerType: "touch",
+          timeStamp: 1500,
+        }),
+      ),
+    ).toBe("ignore");
+
+    // Explicitly clearing the cooldown allows a touch immediately.
+    policy.clearPenCooldown();
+    const touch = makeEvent({
+      pointerId: 13,
+      pointerType: "touch",
+      timeStamp: 1550,
+    });
+    expect(policy.onPointerDown(touch)).toBe("start");
+    expect(policy.isActive(touch)).toBe(true);
+  });
+
   it("replaces an active touch stroke when the Pencil comes down", () => {
     const policy = new PointerPolicy();
     const touch = makeEvent({

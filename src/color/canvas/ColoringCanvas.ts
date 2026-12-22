@@ -384,6 +384,10 @@ export class ColoringCanvas {
     return this.tool;
   }
 
+  public clearPenCooldown(): void {
+    this.pointerPolicy.clearPenCooldown();
+  }
+
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled && this.pointerPolicy.hasActivePointer()) {
