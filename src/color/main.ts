@@ -1,8 +1,9 @@
 import "./style.css";
 import { getPageMeta } from "../shared/pages";
 import { readSessionIdFromSearch } from "../shared/session";
-import { registerTestHooks } from "../shared/testHooks";
+import { isTestMode, registerTestHooks } from "../shared/testHooks";
 import { loadTheme } from "../shared/theme";
+import { getTransport } from "../shared/transport";
 import type { ThemeManifest } from "../shared/types";
 import { ColoringCanvas } from "./canvas/ColoringCanvas";
 import { loadTemplateSvg } from "./template";
@@ -244,6 +245,10 @@ if (sessionId === null) {
   showStatusMessage("scan-message", SCAN_MESSAGE_TEXT);
 } else {
   existingScanMessage?.remove();
+}
+
+if (isTestMode()) {
+  registerTestHooks({ transport: getTransport() });
 }
 
 void initColorPage(themeTitle, sessionId);
