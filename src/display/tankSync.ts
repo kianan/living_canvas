@@ -1,9 +1,16 @@
+import type { AddDrawingOptions } from "../shared/testHooks";
 import type { DrawingTransport } from "../shared/transport";
 import type { Drawing } from "../shared/types";
+import { computeExistingFadeDelays } from "./stagecraft";
 
 export interface TankDrawingTarget {
-  addDrawing(drawing: Drawing): Promise<void>;
+  addDrawing(drawing: Drawing, options?: AddDrawingOptions): Promise<void>;
   clear(): void;
+  clearForNewTank?(): void;
+}
+
+export interface ConnectTankOptions {
+  readonly newTank?: boolean;
 }
 
 function sortOldestFirst(drawings: readonly Drawing[]): Drawing[] {
@@ -18,13 +25,30 @@ function sortOldestFirst(drawings: readonly Drawing[]): Drawing[] {
   });
 }
 
-function safeAddDrawing(target: TankDrawingTarget, drawing: Drawing): void {
+function safeAddDrawing(
+  target: TankDrawingTarget,
+  drawing: Drawing,
+  options?: AddDrawingOptions,
+): void {
   try {
-    void target.addDrawing(drawing).catch(() => {
+    void target.addDrawing(drawing, options).catch(() => {
       // Keep the display running if adding an individual drawing fails.
     });
   } catch {
     // Keep the display running if adding an individual drawing throws synchronously.
+  }
+}
+
+function addListedDrawings(
+  target: TankDrawingTarget,
+  drawings: readonly Drawing[],
+): void {
+  const delays = computeExistingFadeDelays(drawings.length);
+  for (let i = 0; i < drawings.length; i += 1) {
+    safeAddDrawing(target, drawings[i], {
+      arrival: "existing",
+      fadeDelay: delays[i],
+    });
   }
 }
 
@@ -63,15 +87,16 @@ export class DisplayTankSync {
     this.pendingListDrawings = null;
     this.pendingLiveDrawings = [];
 
-    for (const drawing of listed) {
-      safeAddDrawing(target, drawing);
-    }
+    const liveIds = new Set(live.map((drawing) => drawing.id));
+    const existingOnly = listed.filter((drawing) => !liveIds.has(drawing.id));
+
+    addListedDrawings(target, existingOnly);
     for (const drawing of live) {
-      safeAddDrawing(target, drawing);
+      safeAddDrawing(target, drawing, { arrival: "live" });
     }
   }
 
-  public connect(sessionId: string): void {
+  public connect(sessionId: string, options?: ConnectTankOptions): void {
     if (this.disposed) {
       return;
     }
@@ -84,7 +109,11 @@ export class DisplayTankSync {
 
     this.pendingListDrawings = null;
     this.pendingLiveDrawings = [];
-    this.target?.clear();
+    if (options?.newTank && this.target?.clearForNewTank) {
+      this.target.clearForNewTank();
+    } else {
+      this.target?.clear();
+    }
 
     const transport = this.getTransport();
 
@@ -142,9 +171,7 @@ export class DisplayTankSync {
 
   private deliverListedDrawings(drawings: readonly Drawing[]): void {
     if (this.target) {
-      for (const drawing of drawings) {
-        safeAddDrawing(this.target, drawing);
-      }
+      addListedDrawings(this.target, drawings);
       return;
     }
 
@@ -155,7 +182,7 @@ export class DisplayTankSync {
 
   private deliverLiveDrawing(drawing: Drawing): void {
     if (this.target) {
-      safeAddDrawing(this.target, drawing);
+      safeAddDrawing(this.target, drawing, { arrival: "live" });
       return;
     }
 

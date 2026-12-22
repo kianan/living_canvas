@@ -147,12 +147,15 @@ const storage = getSafeLocalStorage();
 const { qrImage, joinUrlEl } = getOrCreateQrElements();
 let qrRenderToken = 0;
 
-async function applySession(sessionId: string): Promise<void> {
+async function applySession(
+  sessionId: string,
+  options?: { readonly newTank?: boolean },
+): Promise<void> {
   app.dataset.sessionId = sessionId;
   const joinUrl = buildJoinUrl(window.location.origin, sessionId);
   joinUrlEl.textContent = joinUrl;
 
-  tankSync.connect(sessionId);
+  tankSync.connect(sessionId, options);
 
   for (const listener of sessionChangeListeners) {
     listener(sessionId);
@@ -174,7 +177,7 @@ async function applySession(sessionId: string): Promise<void> {
 
 export function startNewTank(): Promise<void> {
   const nextSessionId = newSession(storage);
-  return applySession(nextSessionId);
+  return applySession(nextSessionId, { newTank: true });
 }
 
 if (isTestMode()) {
