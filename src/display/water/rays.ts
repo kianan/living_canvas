@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { createSandRibbonGeometry } from "./floor";
+import { floorHeightFraction } from "./floorMath";
 import {
   createLightRays,
   evaluateLightRay,
@@ -8,7 +10,6 @@ import {
   type LightRaySpec,
 } from "./raysMath";
 import {
-  FLOOR_MAX_HEIGHT_FRACTION,
   visibleSizeAtZ,
   type WaterEffect,
   type WaterPalette,
@@ -20,35 +21,43 @@ const RAYS_RENDER_ORDER = -90;
 const SHIMMER_Z = -6.55;
 const SHIMMER_RENDER_ORDER = -55;
 
+const RAY_BOTTOM_DEPTH = 0.94;
+const RAY_WIDTH_HALF_SCALE = 1.65;
+
 const RAYS_VERTEX_SHADER = `
+attribute float aRayAlpha;
 varying vec2 vUv;
+varying float vAlpha;
 void main() {
   vUv = uv;
+  vAlpha = aRayAlpha;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
 
 const RAYS_FRAGMENT_SHADER = `
 uniform vec3 uColor;
-uniform vec4 uRayData[${LIGHT_RAY_COUNT}];
 varying vec2 vUv;
+varying float vAlpha;
 
 void main() {
   float depthFromTop = 1.0 - vUv.y;
   float verticalFade =
-    smoothstep(0.0, 0.08, depthFromTop) *
-    (1.0 - smoothstep(0.30, 0.94, depthFromTop));
-  float total = 0.0;
-  for (int i = 0; i < ${LIGHT_RAY_COUNT}; i++) {
-    vec4 ray = uRayData[i];
-    float rayCenter = ray.x + ray.z * depthFromTop;
-    float spreadWidth = ray.y * (0.72 + 1.15 * depthFromTop);
-    float dist = abs(vUv.x - rayCenter) / max(spreadWidth, 0.001);
-    float beam = exp(-dist * dist * 2.4);
-    total += beam * ray.w;
-  }
-  float alpha = clamp(total * verticalFade, 0.0, 0.26);
+    smoothstep(0.0, 0.09, depthFromTop) *
+    (1.0 - smoothstep(0.28, 1.0, depthFromTop));
+  float horiz = 1.0 - abs(vUv.x * 2.0 - 1.0);
+  float beam = horiz * horiz * (3.0 - 2.0 * horiz);
+  beam *= beam;
+  float alpha = clamp(beam * verticalFade * vAlpha, 0.0, 0.24);
   gl_FragColor = vec4(uColor, alpha);
+}
+`;
+
+const SHIMMER_VERTEX_SHADER = `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
 
@@ -59,29 +68,17 @@ uniform float uPhaseB;
 uniform float uAspect;
 varying vec2 vUv;
 
-float sandHeight(float u) {
-  float base = 0.088;
-  float wave =
-    0.015 * sin(u * 6.597345 + 0.4) +
-    0.009 * sin(u * 13.508848 + 1.9) +
-    0.005 * cos(u * 21.048671 + 0.8);
-  return clamp(base + wave, 0.055, 0.12);
-}
-
 void main() {
-  float hFrac = vUv.y * 0.12;
-  float edge = sandHeight(vUv.x);
-  float insideFloor = 1.0 - smoothstep(edge - 0.006, edge, hFrac);
-  float nearTop = smoothstep(0.0, edge * 0.85, hFrac);
+  float edgeMask = 1.0 - smoothstep(0.88, 1.0, vUv.y);
+  float nearTop = smoothstep(0.0, 0.80, vUv.y);
 
   float sx = vUv.x * max(uAspect, 0.6) * 7.5;
-  float sy = vUv.y * 5.0;
-  float w1 = sin(sx * 1.3 + sy * 1.8 + uPhaseA);
-  float w2 = sin(sx * 2.1 - sy * 1.4 - uPhaseB * 1.1);
-  float w3 = cos((sx + sy) * 1.7 + uPhaseA * 0.7 - uPhaseB * 0.6);
-  float caustic = smoothstep(0.22, 0.95, (w1 + w2 + w3) / 3.0 * 0.5 + 0.5);
+  float sy = vUv.y * 4.5;
+  float w1 = sin(sx * 1.35 + sy * 1.7 + uPhaseA);
+  float w2 = sin(sx * 2.05 - sy * 1.35 - uPhaseB);
+  float caustic = smoothstep(0.18, 0.94, (w1 + w2) * 0.25 + 0.5);
 
-  float alpha = insideFloor * (0.35 + 0.65 * nearTop) * caustic * 0.22;
+  float alpha = edgeMask * (0.35 + 0.65 * nearTop) * caustic * 0.22;
   gl_FragColor = vec4(uColor, alpha);
 }
 `;
@@ -92,27 +89,69 @@ export interface RaysEffectOptions {
   readonly random?: () => number;
 }
 
+function createRaysGeometry(rayCount: number): {
+  readonly geometry: THREE.BufferGeometry;
+  readonly positionAttr: THREE.BufferAttribute;
+  readonly alphaAttr: THREE.BufferAttribute;
+} {
+  const positions = new Float32Array(rayCount * 4 * 3);
+  const uvs = new Float32Array(rayCount * 4 * 2);
+  const alphas = new Float32Array(rayCount * 4);
+  const indices: number[] = [];
+
+  for (let i = 0; i < rayCount; i += 1) {
+    const base = i * 4;
+    // 0: top-left, 1: top-right, 2: bottom-left, 3: bottom-right
+    uvs[base * 2] = 0;
+    uvs[base * 2 + 1] = 1;
+    uvs[(base + 1) * 2] = 1;
+    uvs[(base + 1) * 2 + 1] = 1;
+    uvs[(base + 2) * 2] = 0;
+    uvs[(base + 2) * 2 + 1] = 0;
+    uvs[(base + 3) * 2] = 1;
+    uvs[(base + 3) * 2 + 1] = 0;
+
+    indices.push(base, base + 2, base + 1);
+    indices.push(base + 1, base + 2, base + 3);
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  const positionAttr = new THREE.BufferAttribute(positions, 3);
+  positionAttr.setUsage(THREE.DynamicDrawUsage);
+  const alphaAttr = new THREE.BufferAttribute(alphas, 1);
+  alphaAttr.setUsage(THREE.DynamicDrawUsage);
+
+  geometry.setAttribute("position", positionAttr);
+  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geometry.setAttribute("aRayAlpha", alphaAttr);
+  geometry.setIndex(indices);
+
+  return { geometry, positionAttr, alphaAttr };
+}
+
 export class RaysEffect implements WaterEffect {
   readonly name = "rays" as const;
 
   private readonly scene: THREE.Scene;
   private readonly group: THREE.Group;
   private readonly rays: readonly LightRaySpec[];
-  private readonly rayUniformArray: THREE.Vector4[];
-  private readonly raysGeo: THREE.PlaneGeometry;
+  private readonly raysGeo: THREE.BufferGeometry;
+  private readonly raysPosAttr: THREE.BufferAttribute;
+  private readonly raysAlphaAttr: THREE.BufferAttribute;
   private readonly raysMat: THREE.ShaderMaterial;
   private readonly raysMesh: THREE.Mesh<
-    THREE.PlaneGeometry,
+    THREE.BufferGeometry,
     THREE.ShaderMaterial
   >;
 
-  private readonly shimmerGeo: THREE.PlaneGeometry | null;
+  private readonly shimmerGeo: THREE.BufferGeometry | null;
   private readonly shimmerMat: THREE.ShaderMaterial | null;
   private readonly shimmerMesh: THREE.Mesh<
-    THREE.PlaneGeometry,
+    THREE.BufferGeometry,
     THREE.ShaderMaterial
   > | null;
 
+  private view: WaterViewport;
   private time = 0;
   private reducedMotion: boolean;
   private disposed = false;
@@ -124,16 +163,17 @@ export class RaysEffect implements WaterEffect {
     options: Readonly<RaysEffectOptions>,
   ) {
     this.scene = scene;
+    this.view = { ...view };
     this.reducedMotion = options.reducedMotion;
     this.rays = createLightRays(options.random);
-    this.rayUniformArray = Array.from(
-      { length: LIGHT_RAY_COUNT },
-      () => new THREE.Vector4(),
-    );
 
     this.group = new THREE.Group();
 
-    this.raysGeo = new THREE.PlaneGeometry(1, 1);
+    const built = createRaysGeometry(LIGHT_RAY_COUNT);
+    this.raysGeo = built.geometry;
+    this.raysPosAttr = built.positionAttr;
+    this.raysAlphaAttr = built.alphaAttr;
+
     this.raysMat = new THREE.ShaderMaterial({
       vertexShader: RAYS_VERTEX_SHADER,
       fragmentShader: RAYS_FRAGMENT_SHADER,
@@ -145,20 +185,20 @@ export class RaysEffect implements WaterEffect {
             palette.rayColor.b,
           ),
         },
-        uRayData: { value: this.rayUniformArray },
       },
       transparent: true,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
     });
     this.raysMesh = new THREE.Mesh(this.raysGeo, this.raysMat);
     this.raysMesh.renderOrder = RAYS_RENDER_ORDER;
+    this.raysMesh.frustumCulled = false;
     this.group.add(this.raysMesh);
 
     if (options.includeShimmer) {
-      this.shimmerGeo = new THREE.PlaneGeometry(1, 1);
+      this.shimmerGeo = createSandRibbonGeometry(floorHeightFraction);
       this.shimmerMat = new THREE.ShaderMaterial({
-        vertexShader: RAYS_VERTEX_SHADER,
+        vertexShader: SHIMMER_VERTEX_SHADER,
         fragmentShader: SHIMMER_FRAGMENT_SHADER,
         uniforms: {
           uColor: {
@@ -174,7 +214,7 @@ export class RaysEffect implements WaterEffect {
         },
         transparent: true,
         depthWrite: false,
-        depthTest: false,
+        depthTest: true,
       });
       this.shimmerMesh = new THREE.Mesh(this.shimmerGeo, this.shimmerMat);
       this.shimmerMesh.renderOrder = SHIMMER_RENDER_ORDER;
@@ -188,7 +228,6 @@ export class RaysEffect implements WaterEffect {
     this.group.visible = !this.reducedMotion;
     this.scene.add(this.group);
     this.resize(view);
-    this.syncUniforms();
   }
 
   update(dt: number): void {
@@ -196,26 +235,24 @@ export class RaysEffect implements WaterEffect {
       return;
     }
     this.time = stepRaysTime(this.time, dt);
-    this.syncUniforms();
+    this.syncRaysAndShimmer();
   }
 
   resize(view: Readonly<WaterViewport>): void {
     if (this.disposed) {
       return;
     }
-    const raysVis = visibleSizeAtZ(view, RAYS_Z);
-    this.raysMesh.position.set(0, 0, RAYS_Z);
-    this.raysMesh.scale.set(raysVis.width * 1.02, raysVis.height * 1.02, 1);
+    this.view = { ...view };
+    this.syncRaysAndShimmer();
 
     if (this.shimmerMesh && this.shimmerMat) {
       const floorVis = visibleSizeAtZ(view, SHIMMER_Z);
-      const bandHeight = floorVis.height * FLOOR_MAX_HEIGHT_FRACTION;
       this.shimmerMesh.position.set(
-        0,
-        -floorVis.height / 2 + bandHeight / 2,
+        -floorVis.width / 2,
+        -floorVis.height / 2,
         SHIMMER_Z,
       );
-      this.shimmerMesh.scale.set(floorVis.width * 1.02, bandHeight, 1);
+      this.shimmerMesh.scale.set(floorVis.width, floorVis.height, 1);
       this.shimmerMat.uniforms.uAspect.value = view.aspect;
     }
   }
@@ -240,16 +277,55 @@ export class RaysEffect implements WaterEffect {
     this.shimmerMat?.dispose();
   }
 
-  private syncUniforms(): void {
+  private syncRaysAndShimmer(): void {
+    const vis = visibleSizeAtZ(this.view, RAYS_Z);
+    const posArr = this.raysPosAttr.array as Float32Array;
+    const alphaArr = this.raysAlphaAttr.array as Float32Array;
+
+    const topY = 0.52 * vis.height;
+    const bottomY = (1 - RAY_BOTTOM_DEPTH - 0.5) * vis.height;
+
     for (let i = 0; i < this.rays.length; i += 1) {
       const evaluated = evaluateLightRay(this.rays[i], this.time);
-      this.rayUniformArray[i].set(
-        evaluated.centerU,
-        evaluated.widthU,
-        evaluated.tilt,
-        evaluated.alpha,
-      );
+      const topHalfU = evaluated.widthU * 0.72 * RAY_WIDTH_HALF_SCALE;
+      const botCenterU = evaluated.centerU + evaluated.tilt * RAY_BOTTOM_DEPTH;
+      const botHalfU =
+        evaluated.widthU *
+        (0.72 + 1.15 * RAY_BOTTOM_DEPTH) *
+        RAY_WIDTH_HALF_SCALE;
+
+      const topLeftX = (evaluated.centerU - topHalfU - 0.5) * vis.width;
+      const topRightX = (evaluated.centerU + topHalfU - 0.5) * vis.width;
+      const botLeftX = (botCenterU - botHalfU - 0.5) * vis.width;
+      const botRightX = (botCenterU + botHalfU - 0.5) * vis.width;
+
+      const baseVert = i * 4;
+      const p0 = baseVert * 3;
+      posArr[p0] = topLeftX;
+      posArr[p0 + 1] = topY;
+      posArr[p0 + 2] = RAYS_Z;
+
+      posArr[p0 + 3] = topRightX;
+      posArr[p0 + 4] = topY;
+      posArr[p0 + 5] = RAYS_Z;
+
+      posArr[p0 + 6] = botLeftX;
+      posArr[p0 + 7] = bottomY;
+      posArr[p0 + 8] = RAYS_Z;
+
+      posArr[p0 + 9] = botRightX;
+      posArr[p0 + 10] = bottomY;
+      posArr[p0 + 11] = RAYS_Z;
+
+      const shaftAlpha = evaluated.alpha * 1.15;
+      alphaArr[baseVert] = shaftAlpha;
+      alphaArr[baseVert + 1] = shaftAlpha;
+      alphaArr[baseVert + 2] = shaftAlpha;
+      alphaArr[baseVert + 3] = shaftAlpha;
     }
+
+    this.raysPosAttr.needsUpdate = true;
+    this.raysAlphaAttr.needsUpdate = true;
 
     if (this.shimmerMat) {
       const phases = evaluateShimmerPhases(this.time);

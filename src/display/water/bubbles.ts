@@ -17,7 +17,7 @@ import {
   type WaterViewport,
 } from "./types";
 
-const BUBBLES_RENDER_ORDER = 250;
+const BUBBLES_RENDER_ORDER = -40;
 
 const BUBBLE_VERTEX_SHADER = `
 attribute float aOpacity;

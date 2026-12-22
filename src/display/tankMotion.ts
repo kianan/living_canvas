@@ -407,14 +407,17 @@ function stepTankSubstep(
       }
     }
 
+    const isFrozen = a.swimmer.speed <= 0 && a.swimmer.bobAmplitude <= 0;
+
     // 1. Gentle depth drift toward this animal's drifting target z + soft separation.
-    const nextDepthPhase = reduced
-      ? a.depthPhase
-      : wrapTwoPi(a.depthPhase + a.depthFreq * subDt);
+    const nextDepthPhase =
+      reduced || isFrozen
+        ? a.depthPhase
+        : wrapTwoPi(a.depthPhase + a.depthFreq * subDt);
     let nextDepthHomeZ = a.depthHomeZ;
     let nextZ = a.swimmer.z;
 
-    if (!reduced) {
+    if (!reduced && !isFrozen) {
       const targetZ = clamp(
         nextDepthHomeZ + Math.sin(nextDepthPhase) * a.depthAmp,
         env.minDepthZ,
@@ -455,12 +458,12 @@ function stepTankSubstep(
 
     // 3. Gentle vertical spreading while staying inside floor-cleared bounds.
     let nextBaseY = a.swimmer.baseY;
-    if (!reduced) {
+    if (!reduced && !isFrozen) {
       nextBaseY += clamp(sepV, -1, 1) * 0.5 * subDt;
     }
 
     // 4. Steer away from the QR card when near the front.
-    if (paddedQr && nextZ >= QR_STEER_FRONT_Z) {
+    if (!isFrozen && paddedQr && nextZ >= QR_STEER_FRONT_Z) {
       const boxNow = projectAnimalScreenBox(
         env,
         a.swimmer.x,

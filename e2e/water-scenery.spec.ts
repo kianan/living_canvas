@@ -534,12 +534,29 @@ test("AC5: clear() leaves the scenery intact and leaving the page frees everythi
     "bubbles",
   ]);
 
-  const afterClear = await page.evaluate(async (drawing) => {
+  await page.evaluate(async (drawing) => {
     const display = window.__lc?.display;
     if (!display) {
       throw new Error("Expected window.__lc.display");
     }
     await display.addDrawing(drawing);
+  }, makeDrawing("clear-keep-scenery"));
+
+  // Wait for two animation frames so Three.js uploads the fish geometry and texture.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => resolve());
+        });
+      }),
+  );
+
+  const afterClear = await page.evaluate(() => {
+    const display = window.__lc?.display;
+    if (!display) {
+      throw new Error("Expected window.__lc.display");
+    }
     const withFish = display.rendererInfo();
     display.clear();
     return {
@@ -549,10 +566,13 @@ test("AC5: clear() leaves the scenery intact and leaving the page frees everythi
       renderer: display.rendererInfo(),
       scenery: display.sceneryInfo(),
     };
-  }, makeDrawing("clear-keep-scenery"));
+  });
 
   expect(afterClear.withFish.geometries).toBe(
     (baseline.renderer?.geometries ?? 0) + 1,
+  );
+  expect(afterClear.withFish.textures).toBe(
+    (baseline.renderer?.textures ?? 0) + 1,
   );
   expect(afterClear.count).toBe(0);
   expect(afterClear.ids).toEqual([]);

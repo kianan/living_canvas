@@ -624,6 +624,9 @@ export class DisplayScene {
   private lastFrameDurationMs = 0;
   private lastFrameTime: number | null = null;
   private rafId: number | null = null;
+  private cachedQrRect: ScreenRect | null = null;
+  private qrRectDirty = true;
+  private qrRectAgeSeconds = 0;
   private disposed = false;
 
   constructor(container: HTMLElement, theme: ThemeManifest) {
@@ -1163,20 +1166,28 @@ export class DisplayScene {
   }
 
   private getQrRect(): ScreenRect | null {
+    if (!this.qrRectDirty && this.cachedQrRect !== null) {
+      return this.cachedQrRect;
+    }
     const el = document.querySelector<HTMLElement>(".qr-card");
     if (!el) {
+      this.cachedQrRect = null;
       return null;
     }
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) {
+      this.cachedQrRect = null;
       return null;
     }
-    return {
+    this.cachedQrRect = {
       left: rect.left,
       top: rect.top,
       right: rect.right,
       bottom: rect.bottom,
     };
+    this.qrRectDirty = false;
+    this.qrRectAgeSeconds = 0;
+    return this.cachedQrRect;
   }
 
   private computeEntryShowPlacement(
@@ -1667,6 +1678,7 @@ export class DisplayScene {
 
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.qrRectDirty = true;
     this.renderer.setPixelRatio(
       Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO),
     );
@@ -1687,6 +1699,10 @@ export class DisplayScene {
     const dt = Math.min(Math.max(rawDt, 0), MAX_DT_SECONDS);
 
     if (dt > 0) {
+      this.qrRectAgeSeconds += dt;
+      if (this.qrRectAgeSeconds >= 0.5) {
+        this.qrRectDirty = true;
+      }
       this.waterScenery.update(dt);
       this.crowd = easeCrowdScale(
         this.crowd,
@@ -1799,16 +1815,18 @@ export class DisplayScene {
         const idx = this.bubbleAnimalCursor % swimmingEntries.length;
         this.bubbleAnimalCursor = (idx + 1) % swimmingEntries.length;
         const emitter = swimmingEntries[idx];
-        const mouthX =
-          emitter.renderX +
-          emitter.swimmer.heading * emitter.width * emitter.renderScale * 0.34;
-        const mouthY =
-          emitter.renderY + emitter.height * emitter.renderScale * 0.08;
-        this.waterScenery.maybeEmitAnimalBubble(
-          mouthX,
-          mouthY,
-          emitter.renderZ,
-        );
+        if (emitter.swimmer.speed > 0) {
+          const mouthX =
+            emitter.renderX +
+            emitter.swimmer.heading * emitter.width * emitter.renderScale * 0.42;
+          const mouthY =
+            emitter.renderY + emitter.height * emitter.renderScale * 0.08;
+          this.waterScenery.maybeEmitAnimalBubble(
+            mouthX,
+            mouthY,
+            emitter.renderZ - 0.08,
+          );
+        }
       }
 
       for (const item of this.stagecraft.leaving) {

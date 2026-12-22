@@ -77,7 +77,7 @@ void main() {
 }
 `;
 
-function createSandRibbonGeometry(
+export function createSandRibbonGeometry(
   heightFn: (u: number) => number,
 ): THREE.BufferGeometry {
   const cols = FLOOR_SEGMENTS + 1;
@@ -189,7 +189,7 @@ export class FloorEffect implements WaterEffect {
       },
       transparent: true,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
     });
     this.backSandMesh = new THREE.Mesh(this.backSandGeo, this.backSandMat);
     this.backSandMesh.renderOrder = BACK_SAND_RENDER_ORDER;
@@ -218,7 +218,7 @@ export class FloorEffect implements WaterEffect {
       },
       transparent: true,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
     });
     this.mainSandMesh = new THREE.Mesh(this.mainSandGeo, this.mainSandMat);
     this.mainSandMesh.renderOrder = MAIN_SAND_RENDER_ORDER;
@@ -256,7 +256,7 @@ export class FloorEffect implements WaterEffect {
       },
       transparent: true,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
     });
 
     this.stoneMesh = new THREE.InstancedMesh(
