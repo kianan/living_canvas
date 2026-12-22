@@ -49,11 +49,15 @@ Goal: color on the iPad, see it on the projector, from anywhere, through one per
 Fill bucket, undo/redo, big kid palette, template picker, optional name, "your fish is
 swimming!" screen, no accidental zoom/scroll on iPad, Pencil pressure.
 
-## Phase 4 — A living aquarium  *(outline)*
-- Spike: flat card vs inflated silhouette, judged on the projector (🧑 decides).
+## Phase 4 — A living 3D aquarium  *(outline)*
+Three.js is already in use (flat drawings in a 3D scene). This phase makes it look and move like 3D.
+- Spike: flat card vs inflated silhouette vs real 3D model, judged on the projector (🧑 decides).
 - Swim motion module (path + body bend), depth/size variety, arrival splash.
+- **More animals** (user request, 2026-12-22): e.g. turtle, jellyfish, octopus, seahorse, crab. Each needs an
+  outline template and its own way of moving (`motion` per template, not only per theme). 🧑 picks the list.
 - On-screen cap; oldest fish swim away. Bubbles, light rays, fog.
-- Performance budget: 60 fps with 40 fish (debug stats overlay).
+- Performance budget: 60 fps with 40 animals (debug stats overlay).
+- Tuning after seeing it on the projector: fish size, speed, brush sizes (user: fine for now).
 
 ## Phase 5 — Themes  *(outline)*
 Theme registry, theme switch on the display, admin hotkeys, a second theme (sky / birds).
