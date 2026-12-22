@@ -180,6 +180,14 @@ body {
   gap: 8px;
 }
 
+.brush-group {
+  transition: opacity 0.15s ease;
+}
+
+.brush-group.is-dimmed {
+  opacity: 0.45;
+}
+
 .actions-row {
   width: 100%;
   display: flex;

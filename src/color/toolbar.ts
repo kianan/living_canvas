@@ -3,6 +3,7 @@ import {
   createBrushIcon,
   createClearIcon,
   createEraserIcon,
+  createFillIcon,
   createRedoIcon,
   createUndoIcon,
 } from "./icons";
@@ -115,6 +116,14 @@ export function buildToolbar(
   brushToolButton.setAttribute("aria-pressed", "true");
   brushToolButton.append(createBrushIcon());
 
+  const fillToolButton = document.createElement("button");
+  fillToolButton.type = "button";
+  fillToolButton.className = "tool-btn tool-mode-btn";
+  fillToolButton.dataset.tool = "fill";
+  fillToolButton.setAttribute("aria-label", "Fill");
+  fillToolButton.setAttribute("aria-pressed", "false");
+  fillToolButton.append(createFillIcon());
+
   const eraserToolButton = document.createElement("button");
   eraserToolButton.type = "button";
   eraserToolButton.className = "tool-btn tool-mode-btn";
@@ -133,19 +142,27 @@ export function buildToolbar(
       "aria-pressed",
       tool === "brush" ? "true" : "false",
     );
+    fillToolButton.setAttribute(
+      "aria-pressed",
+      tool === "fill" ? "true" : "false",
+    );
     eraserToolButton.setAttribute(
       "aria-pressed",
       tool === "eraser" ? "true" : "false",
     );
+    brushGroup.classList.toggle("is-dimmed", tool === "fill");
   };
 
   brushToolButton.addEventListener("click", () => {
     selectTool("brush");
   });
+  fillToolButton.addEventListener("click", () => {
+    selectTool("fill");
+  });
   eraserToolButton.addEventListener("click", () => {
     selectTool("eraser");
   });
-  toolsGroup.append(brushToolButton, eraserToolButton);
+  toolsGroup.append(brushToolButton, fillToolButton, eraserToolButton);
 
   for (let i = 0; i < COLOR_SWATCHES.length; i += 1) {
     const swatch = COLOR_SWATCHES[i];
@@ -199,6 +216,9 @@ export function buildToolbar(
       canvas.setBrushSize(option.size);
       for (const other of brushButtons) {
         other.setAttribute("aria-pressed", other === button ? "true" : "false");
+      }
+      if (activeTool === "fill") {
+        selectTool("brush");
       }
     });
 

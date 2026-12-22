@@ -51,6 +51,35 @@ export function createBrushIcon(): SVGSVGElement {
   return svg;
 }
 
+export function createFillIcon(): SVGSVGElement {
+  const svg = createIconRoot("btn-icon tool-icon");
+  const strokeAttrs = {
+    stroke: "currentColor",
+    "stroke-width": "2",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+  };
+  appendPath(svg, "M8 3 11.5 6.5", strokeAttrs);
+  appendPath(
+    svg,
+    "M11 4 18 11 12.7 16.3a1.5 1.5 0 0 1-2.1 0L5.7 11.4a1.5 1.5 0 0 1 0-2.1L11 4Z",
+    {
+      ...strokeAttrs,
+      fill: "currentColor",
+      "fill-opacity": "0.2",
+    },
+  );
+  appendPath(svg, "M6 11h12", strokeAttrs);
+  appendPath(
+    svg,
+    "M19.5 14c1.4 2 2.2 3.3 2.2 4.5a2.2 2.2 0 0 1-4.4 0c0-1.2.8-2.5 2.2-4.5Z",
+    {
+      fill: "currentColor",
+    },
+  );
+  return svg;
+}
+
 export function createEraserIcon(): SVGSVGElement {
   const svg = createIconRoot("btn-icon tool-icon");
   const strokeAttrs = {
