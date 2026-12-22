@@ -15,6 +15,10 @@ const hexColorSchema = z
   .string()
   .regex(HEX_COLOR_PATTERN, "must be a valid hex color (e.g. #1a2b3c)");
 
+export const displayLookSchema = z.enum(["flat", "puffy"]);
+
+export type DisplayLook = z.infer<typeof displayLookSchema>;
+
 export const themeManifestSchema = z.object({
   name: idSchema,
   title: z.string().min(1),
@@ -25,6 +29,7 @@ export const themeManifestSchema = z.object({
   maxOnScreen: z.number().int().positive(),
   motion: z.string().min(1),
   templates: z.array(idSchema).min(1),
+  look: displayLookSchema.optional(),
 });
 
 export type ThemeManifest = z.infer<typeof themeManifestSchema>;

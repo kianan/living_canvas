@@ -1,6 +1,11 @@
 import type { ColoringCanvas } from "../color/canvas/ColoringCanvas";
 import type { DrawingTransport } from "./transport";
-import type { Drawing } from "./types";
+import type { DisplayLook, Drawing } from "./types";
+
+export interface DisplayRendererInfo {
+  readonly geometries: number;
+  readonly textures: number;
+}
 
 export interface DisplayFishPosition {
   readonly id: string;
@@ -32,6 +37,8 @@ export interface DisplayTestHook {
   count(): number;
   ids(): string[];
   positions(): DisplayFishPosition[];
+  look(): DisplayLook;
+  rendererInfo(): DisplayRendererInfo;
 }
 
 export interface LivingCanvasTestHooks {

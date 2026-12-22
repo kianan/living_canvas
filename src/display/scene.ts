@@ -3,9 +3,15 @@ import { loadTemplateMeta } from "../shared/templateMeta";
 import type {
   AddDrawingOptions,
   DisplayFishPosition,
+  DisplayRendererInfo,
   DisplayTestHook,
 } from "../shared/testHooks";
-import type { Drawing, TemplateMeta, ThemeManifest } from "../shared/types";
+import type {
+  DisplayLook,
+  Drawing,
+  TemplateMeta,
+  ThemeManifest,
+} from "../shared/types";
 import {
   BODY_WAVE_SPATIAL_FREQ,
   BODY_WAVE_Y_SCALE,
@@ -13,6 +19,8 @@ import {
   stepWavePhase,
 } from "./bodyWave";
 import { crowdScale, easeCrowdScale } from "./crowd";
+import { resolveDisplayLook } from "./look";
+import { buildPuffyShape, PUFFY_DEFAULT_GRID_WIDTH } from "./puffyShape";
 import type { SwimBounds, SwimHeading } from "./swimmer";
 import {
   computeTurnAngle,
@@ -52,6 +60,7 @@ const MAX_BOB_FREQUENCY = 2.4;
 
 const REDUCED_MOTION_SPEED_SCALE = 0.35;
 const BODY_WAVE_PROGRAM_CACHE_KEY = "fish-body-wave-v1";
+const PUFFY_BODY_WAVE_PROGRAM_CACHE_KEY = "fish-puffy-body-wave-v1";
 
 interface BodyWaveUniforms {
   readonly uWavePhase: { value: number };
@@ -61,6 +70,12 @@ interface BodyWaveUniforms {
   readonly uNoseDir: { value: number };
 }
 
+interface AlphaGrid {
+  readonly alpha: Uint8Array;
+  readonly alphaWidth: number;
+  readonly alphaHeight: number;
+}
+
 interface FishEntry {
   readonly id: string;
   readonly addedOrder: number;
@@ -68,10 +83,11 @@ interface FishEntry {
   readonly height: number;
   readonly bend: number;
   readonly noseDir: SwimHeading;
-  readonly geometry: THREE.PlaneGeometry;
-  readonly material: THREE.MeshBasicMaterial;
+  readonly alphaGrid: AlphaGrid;
+  geometry: THREE.BufferGeometry;
+  material: THREE.MeshBasicMaterial;
   readonly texture: THREE.Texture;
-  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   readonly waveUniforms: BodyWaveUniforms;
   wavePhase: number;
   swimmer: TurningSwimmerState;
@@ -144,7 +160,140 @@ transformed.y += lcWaveOffset * uHeight * ${BODY_WAVE_Y_SCALE.toFixed(6)};`,
   return material;
 }
 
+function createPuffyBodyWaveMaterial(
+  texture: THREE.Texture,
+  uniforms: BodyWaveUniforms,
+): THREE.MeshBasicMaterial {
+  const material = new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: false,
+    alphaTest: 0.05,
+    side: THREE.FrontSide,
+    depthWrite: true,
+  });
+
+  material.customProgramCacheKey = () => PUFFY_BODY_WAVE_PROGRAM_CACHE_KEY;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWavePhase = uniforms.uWavePhase;
+    shader.uniforms.uBend = uniforms.uBend;
+    shader.uniforms.uWidth = uniforms.uWidth;
+    shader.uniforms.uHeight = uniforms.uHeight;
+    shader.uniforms.uNoseDir = uniforms.uNoseDir;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+uniform float uWavePhase;
+uniform float uBend;
+uniform float uWidth;
+uniform float uHeight;
+uniform float uNoseDir;
+varying vec3 vLcWorldNormal;`,
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+float lcBodyS = clamp(0.5 - uNoseDir * (position.x / max(uWidth, 0.0001)), 0.0, 1.0);
+float lcWaveOffset = uBend * lcBodyS * lcBodyS * sin(uWavePhase - ${BODY_WAVE_SPATIAL_FREQ.toFixed(6)} * lcBodyS);
+transformed.z += lcWaveOffset * uWidth * ${BODY_WAVE_Z_SCALE.toFixed(6)};
+transformed.y += lcWaveOffset * uHeight * ${BODY_WAVE_Y_SCALE.toFixed(6)};
+vLcWorldNormal = normalize(mat3(modelMatrix) * normal);`,
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying vec3 vLcWorldNormal;`,
+      )
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+float lcNormLen = length(vLcWorldNormal);
+vec3 lcNormal = lcNormLen > 0.0001 ? vLcWorldNormal / lcNormLen : vec3(0.0, 0.0, 1.0);
+vec3 lcLightDir = normalize(vec3(0.12, 0.72, 0.68));
+float lcWrap = clamp(dot(lcNormal, lcLightDir) * 0.5 + 0.5, 0.0, 1.0);
+float lcCurve = lcWrap * (0.82 + 0.18 * lcWrap);
+float lcShade = mix(0.60, 1.0, lcCurve);
+diffuseColor.rgb *= lcShade;`,
+      );
+  };
+
+  return material;
+}
+
+function createPuffyGeometry(
+  alphaGrid: AlphaGrid,
+  width: number,
+  height: number,
+): { geometry: THREE.BufferGeometry; isFlatFallback: boolean } {
+  const shape = buildPuffyShape({
+    alpha: alphaGrid.alpha,
+    alphaWidth: alphaGrid.alphaWidth,
+    alphaHeight: alphaGrid.alphaHeight,
+    width,
+    height,
+  });
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new THREE.BufferAttribute(shape.positions, 3),
+  );
+  geometry.setAttribute("normal", new THREE.BufferAttribute(shape.normals, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(shape.uvs, 2));
+  geometry.setIndex(new THREE.BufferAttribute(shape.indices, 1));
+  geometry.computeBoundingSphere();
+
+  return { geometry, isFlatFallback: shape.isFlatFallback };
+}
+
 type TextureImageSource = HTMLImageElement | HTMLCanvasElement;
+
+function extractAlphaGrid(
+  source: TextureImageSource,
+  width: number,
+  height: number,
+  maxDim: number = PUFFY_DEFAULT_GRID_WIDTH,
+): AlphaGrid {
+  if (width < 2 || height < 2) {
+    return { alpha: new Uint8Array(0), alphaWidth: width, alphaHeight: height };
+  }
+
+  let targetWidth = width;
+  let targetHeight = height;
+  if (targetWidth > maxDim || targetHeight > maxDim) {
+    const scale = maxDim / Math.max(targetWidth, targetHeight);
+    targetWidth = Math.max(2, Math.round(targetWidth * scale));
+    targetHeight = Math.max(2, Math.round(targetHeight * scale));
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) {
+    return { alpha: new Uint8Array(0), alphaWidth: 0, alphaHeight: 0 };
+  }
+
+  ctx.clearRect(0, 0, targetWidth, targetHeight);
+  ctx.drawImage(source, 0, 0, targetWidth, targetHeight);
+
+  let data: Uint8ClampedArray;
+  try {
+    data = ctx.getImageData(0, 0, targetWidth, targetHeight).data;
+  } catch {
+    return { alpha: new Uint8Array(0), alphaWidth: 0, alphaHeight: 0 };
+  }
+
+  const alpha = new Uint8Array(targetWidth * targetHeight);
+  for (let i = 0; i < alpha.length; i += 1) {
+    alpha[i] = data[i * 4 + 3];
+  }
+
+  return { alpha, alphaWidth: targetWidth, alphaHeight: targetHeight };
+}
 
 interface LoadedImage {
   readonly source: TextureImageSource;
@@ -356,6 +505,7 @@ export class DisplayScene {
   private readonly fishById = new Map<string, FishEntry>();
   private readonly loadingIds = new Set<string>();
 
+  private currentLook: DisplayLook;
   private reducedMotion: boolean;
   private crowd = 1;
   private generation = 0;
@@ -368,6 +518,7 @@ export class DisplayScene {
     this.themeName = theme.name;
     this.knownTemplates = new Set(theme.templates);
     this.maxOnScreen = theme.maxOnScreen;
+    this.currentLook = resolveDisplayLook(window.location.search, theme.look);
 
     this.reducedMotionQuery =
       typeof window.matchMedia === "function"
@@ -502,13 +653,15 @@ export class DisplayScene {
       uNoseDir: { value: noseDir },
     };
 
-    const geometry = new THREE.PlaneGeometry(
+    const alphaGrid = extractAlphaGrid(image.source, image.width, image.height);
+    const { geometry, material } = this.buildFishRenderables(
+      this.currentLook,
+      alphaGrid,
       width,
       height,
-      PLANE_WIDTH_SEGMENTS,
-      1,
+      texture,
+      waveUniforms,
     );
-    const material = createBodyWaveMaterial(texture, waveUniforms);
     const mesh = new THREE.Mesh(geometry, material);
 
     const swimmer = createTurningSwimmer({
@@ -536,6 +689,7 @@ export class DisplayScene {
       height,
       bend: meta.bend,
       noseDir,
+      alphaGrid,
       geometry,
       material,
       texture,
@@ -602,6 +756,52 @@ export class DisplayScene {
     });
   }
 
+  look(): DisplayLook {
+    return this.currentLook;
+  }
+
+  setLook(nextLook: DisplayLook): void {
+    if (this.disposed || nextLook === this.currentLook) {
+      return;
+    }
+
+    this.currentLook = nextLook;
+    for (const entry of this.fishEntries) {
+      const prevGeometry = entry.geometry;
+      const prevMaterial = entry.material;
+      const { geometry, material } = this.buildFishRenderables(
+        nextLook,
+        entry.alphaGrid,
+        entry.width,
+        entry.height,
+        entry.texture,
+        entry.waveUniforms,
+      );
+      entry.geometry = geometry;
+      entry.material = material;
+      entry.mesh.geometry = geometry;
+      entry.mesh.material = material;
+      prevGeometry.dispose();
+      prevMaterial.dispose();
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  toggleLook(): DisplayLook {
+    const nextLook: DisplayLook =
+      this.currentLook === "puffy" ? "flat" : "puffy";
+    this.setLook(nextLook);
+    return this.currentLook;
+  }
+
+  rendererInfo(): DisplayRendererInfo {
+    return {
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures,
+    };
+  }
+
   getTestHook(): DisplayTestHook {
     return {
       addDrawing: (drawing: Drawing, options?: AddDrawingOptions) =>
@@ -610,6 +810,8 @@ export class DisplayScene {
       count: () => this.count(),
       ids: () => this.ids(),
       positions: () => this.positions(),
+      look: () => this.look(),
+      rendererInfo: () => this.rendererInfo(),
     };
   }
 
@@ -631,6 +833,39 @@ export class DisplayScene {
     this.backgroundTexture?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
+  }
+
+  private buildFishRenderables(
+    look: DisplayLook,
+    alphaGrid: AlphaGrid,
+    width: number,
+    height: number,
+    texture: THREE.Texture,
+    waveUniforms: BodyWaveUniforms,
+  ): {
+    geometry: THREE.BufferGeometry;
+    material: THREE.MeshBasicMaterial;
+  } {
+    if (look === "puffy") {
+      const { geometry, isFlatFallback } = createPuffyGeometry(
+        alphaGrid,
+        width,
+        height,
+      );
+      const material = isFlatFallback
+        ? createBodyWaveMaterial(texture, waveUniforms)
+        : createPuffyBodyWaveMaterial(texture, waveUniforms);
+      return { geometry, material };
+    }
+
+    const geometry = new THREE.PlaneGeometry(
+      width,
+      height,
+      PLANE_WIDTH_SEGMENTS,
+      1,
+    );
+    const material = createBodyWaveMaterial(texture, waveUniforms);
+    return { geometry, material };
   }
 
   private insertByAddedOrder(entry: FishEntry): void {
