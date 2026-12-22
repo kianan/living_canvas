@@ -10,6 +10,11 @@ import {
 import { isTestMode, registerTestHooks } from "../shared/testHooks";
 import { loadTheme } from "../shared/theme";
 import { getTransport } from "../shared/transport";
+import {
+  createDisplayScene,
+  WEBGL_FALLBACK_MESSAGE,
+  type DisplayScene,
+} from "./scene";
 
 const page = getPageMeta("display");
 const app = document.querySelector<HTMLElement>("#app") ?? document.body;
@@ -34,10 +39,34 @@ if (!themeTitle) {
   app.append(themeTitle);
 }
 
+function showWebGLFallback(): void {
+  let fallback = document.querySelector<HTMLElement>(
+    '[data-testid="webgl-fallback"]',
+  );
+  if (!fallback) {
+    fallback = document.createElement("p");
+    fallback.className = "webgl-fallback";
+    fallback.dataset.testid = "webgl-fallback";
+    app.append(fallback);
+  }
+  fallback.textContent = WEBGL_FALLBACK_MESSAGE;
+}
+
+let activeScene: DisplayScene | null = null;
+
 async function initTheme(target: HTMLElement): Promise<void> {
   try {
     const theme = await loadTheme("aquarium");
     target.textContent = theme.title;
+    document.body.style.background = `linear-gradient(180deg, ${theme.background.top} 0%, ${theme.background.bottom} 100%)`;
+
+    activeScene?.dispose();
+    activeScene = createDisplayScene(document.body, theme);
+    if (activeScene) {
+      registerTestHooks({ display: activeScene.getTestHook() });
+    } else {
+      showWebGLFallback();
+    }
   } catch {
     target.textContent = "Could not load the theme";
   }

@@ -20,6 +20,7 @@
   "dependencies": {
     "idb": "8.0.4",
     "qrcode": "1.5.4",
+    "three": "0.188.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -27,6 +28,7 @@
     "@playwright/test": "1.66.1",
     "@types/node": "24.19.5",
     "@types/qrcode": "1.5.6",
+    "@types/three": "0.188.0",
     "eslint": "10.17.0",
     "fake-indexeddb": "6.2.9",
     "globals": "17.15.1",
