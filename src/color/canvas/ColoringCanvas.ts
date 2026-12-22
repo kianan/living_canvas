@@ -14,6 +14,10 @@ export interface ExportPngOptions {
   readonly maxSize?: number;
 }
 
+export interface ColoringCanvasOptions {
+  readonly onChange?: () => void;
+}
+
 export interface ParsedTemplateSvg {
   readonly silhouettePathData: string;
   readonly outlineDataUrl: string;
@@ -124,6 +128,7 @@ export class ColoringCanvas {
   private readonly paintCtx: CanvasRenderingContext2D;
   private readonly outlineCtx: CanvasRenderingContext2D;
   private readonly silhouettePath: Path2D;
+  private readonly onChange?: () => void;
 
   private color = DEFAULT_COLOR;
   private brushSize = DEFAULT_BRUSH_SIZE;
@@ -133,13 +138,19 @@ export class ColoringCanvas {
   private hasMoved = false;
   private hasPaint = false;
   private dirtyCheckNeeded = false;
+  private enabled = true;
   private destroyed = false;
   private lastProcessedEvent: Event | null = null;
 
-  constructor(svgString: string, container: HTMLElement) {
+  constructor(
+    svgString: string,
+    container: HTMLElement,
+    options: ColoringCanvasOptions = {},
+  ) {
     const parsed = parseTemplateSvg(svgString);
     this.silhouettePath = new Path2D(parsed.silhouettePathData);
     this.container = container;
+    this.onChange = options.onChange;
 
     const paper = createLayerCanvas("paper");
     const paint = createLayerCanvas("paint");
@@ -198,6 +209,17 @@ export class ColoringCanvas {
     }
   }
 
+  public setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (!enabled && this.activePointerId !== null) {
+      this.finishPointer(this.activePointerId);
+    }
+  }
+
+  public isEnabled(): boolean {
+    return this.enabled;
+  }
+
   public clear(): void {
     this.paintCtx.restore();
     this.paintCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
@@ -205,6 +227,7 @@ export class ColoringCanvas {
     this.paintCtx.clip(this.silhouettePath);
     this.hasPaint = false;
     this.dirtyCheckNeeded = false;
+    this.onChange?.();
   }
 
   public isEmpty(): boolean {
@@ -397,7 +420,7 @@ export class ColoringCanvas {
   }
 
   private readonly handlePointerDown = (event: PointerEvent): void => {
-    if (this.destroyed) {
+    if (this.destroyed || !this.enabled) {
       return;
     }
     if (event.pointerType === "mouse" && event.button !== 0) {
@@ -423,6 +446,7 @@ export class ColoringCanvas {
     this.lastMidPoint = point;
     this.hasMoved = false;
     this.drawDot(point);
+    this.onChange?.();
   };
 
   private readonly handlePointerMove = (event: PointerEvent): void => {
@@ -431,7 +455,11 @@ export class ColoringCanvas {
     }
     this.lastProcessedEvent = event;
 
-    if (this.destroyed || this.activePointerId !== event.pointerId) {
+    if (
+      this.destroyed ||
+      !this.enabled ||
+      this.activePointerId !== event.pointerId
+    ) {
       return;
     }
     if (!this.lastPoint || !this.lastMidPoint) {
@@ -448,6 +476,7 @@ export class ColoringCanvas {
         ? event.getCoalescedEvents()
         : [];
     const samples = coalesced.length > 0 ? coalesced : [event];
+    let enteredSilhouette = false;
 
     for (let i = 0; i < samples.length; i += 1) {
       const sample = samples[i];
@@ -464,9 +493,24 @@ export class ColoringCanvas {
       };
 
       this.drawCurve(this.lastMidPoint, this.lastPoint, midPoint);
+      if (
+        !this.hasPaint &&
+        !enteredSilhouette &&
+        this.paintCtx.isPointInPath(
+          this.silhouettePath,
+          nextPoint.x,
+          nextPoint.y,
+        )
+      ) {
+        enteredSilhouette = true;
+      }
       this.lastPoint = nextPoint;
       this.lastMidPoint = midPoint;
       this.hasMoved = true;
+    }
+
+    if (enteredSilhouette) {
+      this.onChange?.();
     }
   };
 
@@ -476,7 +520,11 @@ export class ColoringCanvas {
     }
     this.lastProcessedEvent = event;
 
-    if (this.destroyed || this.activePointerId !== event.pointerId) {
+    if (
+      this.destroyed ||
+      !this.enabled ||
+      this.activePointerId !== event.pointerId
+    ) {
       return;
     }
 
@@ -485,6 +533,7 @@ export class ColoringCanvas {
     }
 
     this.finishPointer(event.pointerId);
+    this.onChange?.();
   };
 
   private readonly handlePointerCancel = (event: PointerEvent): void => {
@@ -498,5 +547,6 @@ export class ColoringCanvas {
     }
 
     this.finishPointer(event.pointerId);
+    this.onChange?.();
   };
 }

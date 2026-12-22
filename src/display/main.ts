@@ -15,6 +15,7 @@ import {
   WEBGL_FALLBACK_MESSAGE,
   type DisplayScene,
 } from "./scene";
+import { DisplayTankSync } from "./tankSync";
 
 const page = getPageMeta("display");
 const app = document.querySelector<HTMLElement>("#app") ?? document.body;
@@ -53,6 +54,7 @@ function showWebGLFallback(): void {
 }
 
 let activeScene: DisplayScene | null = null;
+const tankSync = new DisplayTankSync(() => getTransport());
 
 async function initTheme(target: HTMLElement): Promise<void> {
   try {
@@ -64,10 +66,13 @@ async function initTheme(target: HTMLElement): Promise<void> {
     activeScene = createDisplayScene(document.body, theme);
     if (activeScene) {
       registerTestHooks({ display: activeScene.getTestHook() });
+      tankSync.attachTarget(activeScene);
     } else {
+      tankSync.attachTarget(null);
       showWebGLFallback();
     }
   } catch {
+    tankSync.attachTarget(null);
     target.textContent = "Could not load the theme";
   }
 }
@@ -146,6 +151,8 @@ async function applySession(sessionId: string): Promise<void> {
   app.dataset.sessionId = sessionId;
   const joinUrl = buildJoinUrl(window.location.origin, sessionId);
   joinUrlEl.textContent = joinUrl;
+
+  tankSync.connect(sessionId);
 
   for (const listener of sessionChangeListeners) {
     listener(sessionId);
