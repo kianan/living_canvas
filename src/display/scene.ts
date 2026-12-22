@@ -1280,9 +1280,9 @@ export class DisplayScene {
 
     const spec = createSplashSpec(origin);
     const group = new THREE.Group();
-    const ringGeo = new THREE.RingGeometry(0.76, 1.0, 28);
+    const ringGeo = new THREE.RingGeometry(0.76, 1.0, 64);
     const dropGeo = new THREE.CircleGeometry(1.0, 14);
-    const bubbleGeo = new THREE.RingGeometry(0.55, 1.0, 18);
+    const bubbleGeo = new THREE.RingGeometry(0.55, 1.0, 64);
 
     const ringMeshes: THREE.Mesh<
       THREE.RingGeometry,
