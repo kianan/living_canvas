@@ -3,3 +3,5 @@ dist/
 .env*
 *.local
 coverage/
+test-results/
+playwright-report/
