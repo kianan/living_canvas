@@ -45,9 +45,21 @@ Goal: color on the iPad, see it on the projector, from anywhere, through one per
 
 **Phase 2 demo:** projector shows the QR code, iPad scans it, fish swims in within seconds.
 
-## Phase 3 — Coloring for kids  *(outline)*
-Fill bucket, undo/redo, big kid palette, template picker, optional name, "your fish is
-swimming!" screen, no accidental zoom/scroll on iPad, Pencil pressure.
+## Phase 3 — Coloring for kids
+Goal: a four-year-old can color and send a fish without help.
+
+| Ticket | Title | Depends |
+|---|---|---|
+| P3-01 🤖 | A toolbar for small hands (layout, icons, no accidental zoom) | P2-06 |
+| P3-02 🤖 | Undo, put back, and an eraser | P3-01 |
+| P3-03 🤖 | Tap to fill | P3-02 |
+| P3-04 🤖 | Three more fish: puffer, angelfish, shark | P3-03 |
+| P3-05 🤖 | Choose your fish | P3-04 |
+| P3-06 🤖 | Apple Pencil and resting hands | P3-03 |
+| P3-07 🤖 | Never lose a drawing, and a happy goodbye | P3-05 |
+| P3-08 🧑 | Let the kids try it | P3-07 |
+
+**Phase 3 demo:** hand a child the iPad, say nothing, and watch.
 
 ## Phase 4 — A living 3D aquarium  *(outline)*
 Three.js is already in use (flat drawings in a 3D scene). This phase makes it look and move like 3D.
