@@ -173,48 +173,37 @@ export function createSendIcon(): SVGSVGElement {
   return svg;
 }
 
+/** A bright fish between two arrows: "show me another fish". */
 export function createChangeFishIcon(): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 32 32");
-  svg.setAttribute("width", "32");
-  svg.setAttribute("height", "32");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("focusable", "false");
-  svg.setAttribute("class", "btn-icon change-fish-icon");
+  const svg = createIconRoot("change-fish-icon");
+  svg.setAttribute("viewBox", "0 0 48 48");
+  svg.setAttribute("width", "48");
+  svg.setAttribute("height", "48");
 
-  const strokeAttrs = {
-    stroke: "currentColor",
-    "stroke-width": "2.1",
+  const arrow = {
+    stroke: "#0284c7",
+    "stroke-width": "4",
     "stroke-linecap": "round",
     "stroke-linejoin": "round",
   };
-
-  // Top left-to-right cycle arrow.
-  appendPath(svg, "M8 8.5A10.5 10.5 0 0 1 24 8.5", strokeAttrs);
-  appendPath(svg, "M21 5.5 24.5 8.5 20.5 10.5", strokeAttrs);
-
-  // Bottom right-to-left cycle arrow.
-  appendPath(svg, "M24 23.5A10.5 10.5 0 0 1 8 23.5", strokeAttrs);
-  appendPath(svg, "M11 26.5 7.5 23.5 11.5 21.5", strokeAttrs);
-
-  // Friendly fish in the center.
+  appendPath(svg, "M8 17 3 24 8 31", arrow);
+  appendPath(svg, "M40 17 45 24 40 31", arrow);
   appendPath(
     svg,
-    "M17.5 12C21.2 12 24.4 13.9 26 16C24.4 18.1 21.2 20 17.5 20C14.4 20 12 18.7 10.5 17L7 19.3V12.7L10.5 15C12 13.3 14.4 12 17.5 12Z",
+    "M27 15C32 15 35.5 20 36.5 24C35.5 28 32 33 27 33C22.5 33 19.5 30 18 27L12 32V16L18 21C19.5 18 22.5 15 27 15Z",
     {
-      ...strokeAttrs,
-      fill: "currentColor",
-      "fill-opacity": "0.18",
+      fill: "#f97316",
+      stroke: "#1f2937",
+      "stroke-width": "2",
+      "stroke-linejoin": "round",
     },
   );
   const eye = document.createElementNS(SVG_NS, "circle");
-  eye.setAttribute("cx", "20.8");
-  eye.setAttribute("cy", "15.2");
-  eye.setAttribute("r", "1.2");
-  eye.setAttribute("fill", "currentColor");
+  eye.setAttribute("cx", "30");
+  eye.setAttribute("cy", "22");
+  eye.setAttribute("r", "2");
+  eye.setAttribute("fill", "#1f2937");
   svg.append(eye);
-
   return svg;
 }
 

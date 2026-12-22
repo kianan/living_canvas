@@ -121,9 +121,14 @@ body {
   color: #0369a1;
 }
 
+.change-fish-btn {
+  padding: 0;
+}
+
 .change-fish-icon {
-  width: 32px;
-  height: 32px;
+  flex: none;
+  width: 48px;
+  height: 48px;
 }
 
 .canvas-slot {
