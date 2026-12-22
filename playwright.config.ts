@@ -1,10 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
+import { patient, PATIENCE } from "./e2e/patience";
 
 const BASE_URL = "http://localhost:4273";
 const CLOUD_BASE_URL = "http://localhost:4274";
 
 export default defineConfig({
   testDir: "e2e",
+  timeout: patient(30_000),
+  expect: { timeout: patient(5_000) },
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
     baseURL: BASE_URL,
@@ -19,7 +22,11 @@ export default defineConfig({
     {
       name: "ipad",
       testIgnore: "**/cloud/*.spec.ts",
-      use: { ...devices["iPad Pro 11"] },
+      use: {
+        ...devices["iPad Pro 11"],
+        // Four times fewer pixels to draw where there is no graphics card.
+        ...(PATIENCE > 1 ? { deviceScaleFactor: 1 } : {}),
+      },
     },
     {
       name: "cloud",

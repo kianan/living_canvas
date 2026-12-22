@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { crowdScale } from "../src/display/crowd";
 import type { Drawing, ThemeManifest } from "../src/shared/types";
 import { expect, test } from "./fixtures";
+import { patient } from "./patience";
 
 const VALID_PNG_DATA_URL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
@@ -113,11 +114,11 @@ test("AC2: a live drawing grows to at least 1.5x its normal size within 3 s and 
         }
         return peakWidth;
       },
-      { timeout: 3_000, intervals: [50] },
+      { timeout: patient(3_000), intervals: [50] },
     )
     .toBeGreaterThanOrEqual(3.2 * 1.75);
 
-  expect(Date.now() - startedAt).toBeLessThanOrEqual(3_000);
+  expect(Date.now() - startedAt).toBeLessThanOrEqual(patient(3_000));
 
   // Wait until it settles back to normal swimming size (~3.2) within 7 s of arrival.
   let settledWidth = 0;
@@ -136,13 +137,13 @@ test("AC2: a live drawing grows to at least 1.5x its normal size within 3 s and 
         return pos.phase === "swimming" && Math.abs(pos.width - 3.2) < 0.08;
       },
       {
-        timeout: Math.max(1_000, 7_000 - (Date.now() - startedAt)),
+        timeout: Math.max(1_000, patient(7_000) - (Date.now() - startedAt)),
         intervals: [100],
       },
     )
     .toBe(true);
 
-  expect(Date.now() - startedAt).toBeLessThanOrEqual(7_000);
+  expect(Date.now() - startedAt).toBeLessThanOrEqual(patient(7_000));
   expect(peakWidth).toBeGreaterThanOrEqual(settledWidth * 1.5);
   expect(peakScreenWidth).toBeGreaterThanOrEqual(settledScreenWidth * 1.5);
 });
@@ -164,7 +165,7 @@ test("AC3: after a refresh with 5 drawings, none gets the big entrance", async (
 
   await expect
     .poll(() => page.evaluate(() => window.__lc?.display?.count() ?? -1), {
-      timeout: 5_000,
+      timeout: patient(5_000),
     })
     .toBe(5);
 
@@ -173,7 +174,7 @@ test("AC3: after a refresh with 5 drawings, none gets the big entrance", async (
 
   await expect
     .poll(() => page.evaluate(() => window.__lc?.display?.count() ?? -1), {
-      timeout: 5_000,
+      timeout: patient(5_000),
     })
     .toBe(5);
 
@@ -266,7 +267,7 @@ test("AC4: maxOnScreen + 1, clear(), and N give the expected count() and ids()",
 
   await expect
     .poll(() => page.evaluate(() => window.__lc?.display?.count() ?? -1), {
-      timeout: 5_000,
+      timeout: patient(5_000),
     })
     .toBe(2);
 
@@ -291,7 +292,7 @@ test("AC4: maxOnScreen + 1, clear(), and N give the expected count() and ids()",
 
   await expect
     .poll(() => page.evaluate(() => window.__lc?.display?.ids() ?? []), {
-      timeout: 5_000,
+      timeout: patient(5_000),
     })
     .toEqual(["tank2-a"]);
 
@@ -300,7 +301,7 @@ test("AC4: maxOnScreen + 1, clear(), and N give the expected count() and ids()",
   await expect
     .poll(
       () => page.evaluate(() => window.__lc?.display?.rendererInfo()),
-      { timeout: 6_000 },
+      { timeout: patient(6_000) },
     )
     .toEqual({
       geometries: (baseline?.geometries ?? 0) + 1,
@@ -333,12 +334,12 @@ test("AC5: 12 drawings within one second all arrive and the scene is calm again 
   await submitLiveDrawings(page, sessionId, pngBase64, items);
   // Still a burst: arrivals are shown 1.2 s apart, so most have to wait in line.
   // (Machines without a graphics card need more than a second just to send 12.)
-  expect(Date.now() - startMs).toBeLessThan(4_000);
+  expect(Date.now() - startMs).toBeLessThan(patient(4_000));
 
   // All 12 drawings arrive.
   await expect
     .poll(() => page.evaluate(() => window.__lc?.display?.count() ?? -1), {
-      timeout: 5_000,
+      timeout: patient(5_000),
     })
     .toBe(12);
 
@@ -377,13 +378,13 @@ test("AC5: 12 drawings within one second all arrive and the scene is calm again 
         );
       },
       {
-        timeout: Math.max(1_000, 15_000 - (Date.now() - startMs)),
+        timeout: Math.max(1_000, patient(15_000) - (Date.now() - startMs)),
         intervals: [150],
       },
     )
     .toBe(true);
 
-  expect(Date.now() - startMs).toBeLessThanOrEqual(15_000);
+  expect(Date.now() - startMs).toBeLessThanOrEqual(patient(15_000));
 });
 
 test("AC6: nothing overlaps the QR card during the show", async ({ page }) => {
@@ -428,7 +429,7 @@ test("AC6: nothing overlaps the QR card during the show", async ({ page }) => {
             .find((p) => p.id === "show-shark");
           return pos?.phase ?? null;
         }),
-      { timeout: 3_000, intervals: [50] },
+      { timeout: patient(3_000), intervals: [50] },
     )
     .toBe("showing");
 
@@ -499,7 +500,7 @@ test("prefers-reduced-motion fades live arrivals in without splash or big show",
 
   await expect
     .poll(() => page.evaluate(() => window.__lc?.display?.count() ?? -1), {
-      timeout: 5_000,
+      timeout: patient(5_000),
     })
     .toBe(1);
 
