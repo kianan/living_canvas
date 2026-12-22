@@ -1,5 +1,6 @@
 import type { Drawing } from "../src/shared/types";
 import { expect, test } from "./fixtures";
+import { PATIENCE } from "./patience";
 
 const VALID_PNG_DATA_URL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
@@ -68,6 +69,7 @@ test("a shark is wider than a puffer and a drawing with an unknown template stil
 test("two screenshots of a slow fish 300 ms apart differ more in the tail half than in the head half", async ({
   page,
 }) => {
+  test.skip(PATIENCE > 1, "needs real-time speed, so a graphics card");
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 
