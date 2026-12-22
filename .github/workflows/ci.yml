@@ -47,7 +47,12 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    # Browsers and their system files are already in here. Installing them took
+    # up to 18 minutes on slow days. Keep the version equal to @playwright/test.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+      options: --user 1001
     strategy:
       fail-fast: false
       matrix:
@@ -64,9 +69,6 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
-
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium webkit
 
       - name: End-to-end tests
         run: npm run e2e -- --shard=${{ matrix.part }}/3
