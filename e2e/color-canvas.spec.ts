@@ -448,7 +448,8 @@ test("touch events draw, second pointer is ignored during stroke, touch-action i
     }
 
     const buttons = page.getByTestId("toolbar").getByRole("button");
-    await expect(buttons).toHaveCount(14);
+    // Tools are added over time; every button found is checked below.
+    await expect.poll(() => buttons.count()).toBeGreaterThanOrEqual(14);
     const buttonCount = await buttons.count();
     for (let i = 0; i < buttonCount; i += 1) {
       const box = await buttons.nth(i).boundingBox();
