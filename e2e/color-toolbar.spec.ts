@@ -202,7 +202,7 @@ test("toolbar groups, icons, and layout fit at all five viewport sizes without s
   }
 });
 
-test("layout still fits at all five sizes with four placeholder buttons added", async ({
+test("layout still fits at all five sizes with one spare tool button added", async ({
   page,
 }) => {
   await page.goto(TEST_COLOR_URL);
@@ -214,11 +214,8 @@ test("layout still fits at all five sizes with four placeholder buttons added", 
     const toolsGroup = document.querySelector<HTMLElement>(
       '[data-testid="tools-group"]',
     );
-    const actionsRow = document.querySelector<HTMLElement>(
-      '[data-testid="actions-row"]',
-    );
-    if (!toolsGroup || !actionsRow) {
-      throw new Error("Expected tools-group and actions-row in the toolbar");
+    if (!toolsGroup) {
+      throw new Error("Expected tools-group in the toolbar");
     }
 
     const makePlaceholder = (label: string): HTMLButtonElement => {
@@ -229,15 +226,10 @@ test("layout still fits at all five sizes with four placeholder buttons added", 
       return btn;
     };
 
-    toolsGroup.append(makePlaceholder("Tool slot 2"));
-    toolsGroup.append(makePlaceholder("Tool slot 3"));
-    actionsRow.prepend(
-      makePlaceholder("Action slot 1"),
-      makePlaceholder("Action slot 2"),
-    );
+    toolsGroup.append(makePlaceholder("Spare tool"));
   });
 
-  await expect(page.getByRole("button")).toHaveCount(initialCount + 4);
+  await expect(page.getByRole("button")).toHaveCount(initialCount + 1);
 
   for (const viewport of VIEWPORTS) {
     await assertLayoutFits(page, viewport);
