@@ -33,12 +33,25 @@ import {
 } from "./motions";
 import { buildPuffyShape, PUFFY_DEFAULT_GRID_WIDTH } from "./puffyShape";
 import {
+  createQualityState,
+  getQualitySettings,
+  stepQuality,
+  type QualityState,
+} from "./quality";
+import {
+  attemptContextLostReload,
+  CONTEXT_LOST_RELOAD_DELAY_MS,
+  getSafeSessionStorage,
+} from "./recovery";
+import {
   createSplashSpec,
   evaluateSplash,
   stepSplashAge,
   type SplashOrigin,
   type SplashSpec,
 } from "./splash";
+import { FrameWindow, isStatsEnabled, StatsOverlay } from "./stats";
+import { scaleImageForTexture, type TextureImageSource } from "./textureScale";
 import {
   computeShowPlacement,
   createStagecraft,
@@ -85,8 +98,8 @@ import {
 
 export const WEBGL_FALLBACK_MESSAGE = "This screen can't show the aquarium";
 
-const MAX_PIXEL_RATIO = 2;
 const MAX_DT_SECONDS = 0.1;
+const MAX_TRACKED_FRAME_INTERVAL_MS = 2_000;
 
 const CAMERA_FOV = 50;
 const CAMERA_NEAR = 0.1;
@@ -168,12 +181,13 @@ interface FishEntry {
   readonly motionKind: MotionKind;
   readonly noseDir: SwimHeading;
   readonly alphaGrid: AlphaGrid;
+  readonly textureSource: TextureImageSource;
   geometry: THREE.BufferGeometry;
   material: THREE.MeshBasicMaterial;
   isPuffyMaterial: boolean;
   isPuffyFading: boolean;
-  readonly texture: THREE.Texture;
-  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  texture: THREE.Texture;
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   readonly waveUniforms: BodyWaveUniforms;
   wavePhase: number;
   tankAnimal: TankAnimalState;
@@ -404,7 +418,17 @@ function createPuffyGeometry(
   return { geometry, isFlatFallback: shape.isFlatFallback };
 }
 
-type TextureImageSource = HTMLImageElement | HTMLCanvasElement;
+function createFishTexture(source: TextureImageSource): THREE.Texture {
+  const texture = new THREE.Texture(source);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
 
 function extractAlphaGrid(
   source: TextureImageSource,
@@ -647,11 +671,12 @@ export function isWebGL2Available(): boolean {
 }
 
 export class DisplayScene {
+  private readonly theme: ThemeManifest;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: THREE.WebGLRenderer;
-  private readonly backgroundTexture: THREE.CanvasTexture | null;
-  private readonly waterScenery: WaterScenery;
+  private backgroundTexture: THREE.CanvasTexture | null;
+  private waterScenery: WaterScenery;
   private readonly themeName: string;
   private readonly themeMotion: string;
   private readonly queryMotion: string | null;
@@ -659,6 +684,8 @@ export class DisplayScene {
   private readonly knownTemplates: ReadonlySet<string>;
   private readonly maxOnScreen: number;
   private readonly reducedMotionQuery: MediaQueryList | null;
+  private readonly frameWindow = new FrameWindow();
+  private readonly statsOverlay: StatsOverlay | null;
 
   private readonly fishEntries: FishEntry[] = [];
   private readonly fishById = new Map<string, FishEntry>();
@@ -670,6 +697,7 @@ export class DisplayScene {
   private readonly frameSamples = new Float64Array(FRAME_TIME_WINDOW);
 
   private stagecraft: StagecraftState;
+  private qualityState: QualityState = createQualityState();
   private currentLook: DisplayLook;
   private reducedMotion: boolean;
   private crowd = 1;
@@ -680,6 +708,9 @@ export class DisplayScene {
   private frameSampleIndex = 0;
   private lastFrameDurationMs = 0;
   private lastFrameTime: number | null = null;
+  private skipNextInterval = true;
+  private contextLost = false;
+  private contextLostTimer: number | null = null;
   private rafId: number | null = null;
   private cachedQrRect: ScreenRect | null = null;
   private qrRectDirty = true;
@@ -687,6 +718,7 @@ export class DisplayScene {
   private disposed = false;
 
   constructor(container: HTMLElement, theme: ThemeManifest) {
+    this.theme = theme;
     this.themeName = theme.name;
     this.themeMotion = theme.motion;
     this.queryMotion = readMotionQuery(window.location.search);
@@ -722,9 +754,7 @@ export class DisplayScene {
       alpha: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO),
-    );
+    this.renderer.setPixelRatio(this.getTargetPixelRatio());
     this.renderer.setSize(width, height);
 
     this.scene = new THREE.Scene();
@@ -764,9 +794,23 @@ export class DisplayScene {
     );
 
     container.prepend(this.renderer.domElement);
+    this.statsOverlay = isStatsEnabled(window.location.search)
+      ? new StatsOverlay(container)
+      : null;
+
     window.addEventListener("resize", this.handleResize);
+    document.addEventListener("visibilitychange", this.handleVisibilityChange);
+    this.renderer.domElement.addEventListener(
+      "webglcontextlost",
+      this.handleContextLost,
+    );
+    this.renderer.domElement.addEventListener(
+      "webglcontextrestored",
+      this.handleContextRestored,
+    );
 
     this.renderer.render(this.scene, this.camera);
+    this.updateStatsOverlay(performance.now(), true);
     this.rafId = window.requestAnimationFrame(this.tick);
   }
 
@@ -827,9 +871,8 @@ export class DisplayScene {
     );
     const motionKind = this.resolveEntryMotion(meta.motion);
     const noseDir: SwimHeading = meta.facing === "left" ? -1 : 1;
-    const texture: THREE.Texture = new THREE.Texture(image.source);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.needsUpdate = true;
+    const scaled = scaleImageForTexture(image.source, image.width, image.height);
+    const texture = createFishTexture(scaled.source);
 
     const wavePhase = Math.random() * Math.PI * 2;
     const waveUniforms: BodyWaveUniforms = {
@@ -841,7 +884,11 @@ export class DisplayScene {
       uSwimAxisY: { value: meta.swimAxis === "y" ? 1 : 0 },
     };
 
-    const alphaGrid = extractAlphaGrid(image.source, image.width, image.height);
+    const alphaGrid = extractAlphaGrid(
+      scaled.source,
+      scaled.width,
+      scaled.height,
+    );
     const { geometry, material, isPuffyMaterial } = this.buildFishRenderables(
       this.currentLook,
       alphaGrid,
@@ -895,6 +942,7 @@ export class DisplayScene {
       motionKind,
       noseDir,
       alphaGrid,
+      textureSource: scaled.source,
       geometry,
       material,
       isPuffyMaterial,
@@ -946,6 +994,7 @@ export class DisplayScene {
 
     this.evictExcessFish();
     this.updateRenderOrder();
+    this.updateStatsOverlay(performance.now(), true);
   }
 
   clear(): void {
@@ -967,6 +1016,7 @@ export class DisplayScene {
     }
 
     this.clearSplashes();
+    this.updateStatsOverlay(performance.now(), true);
   }
 
   clearForNewTank(): void {
@@ -1023,6 +1073,7 @@ export class DisplayScene {
     }
 
     this.updateRenderOrder();
+    this.updateStatsOverlay(performance.now(), true);
   }
 
   count(): number {
@@ -1082,6 +1133,9 @@ export class DisplayScene {
     }
 
     this.currentLook = nextLook;
+    if (this.contextLost) {
+      return;
+    }
     const allEntries = [...this.fishEntries, ...this.leavingEntries];
     for (const entry of allEntries) {
       const prevGeometry = entry.geometry;
@@ -1168,15 +1222,33 @@ export class DisplayScene {
       return;
     }
     this.disposed = true;
+    if (this.contextLostTimer !== null) {
+      window.clearTimeout(this.contextLostTimer);
+      this.contextLostTimer = null;
+    }
     if (this.rafId !== null) {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
     window.removeEventListener("resize", this.handleResize);
+    document.removeEventListener(
+      "visibilitychange",
+      this.handleVisibilityChange,
+    );
+    this.renderer.domElement.removeEventListener(
+      "webglcontextlost",
+      this.handleContextLost,
+    );
+    this.renderer.domElement.removeEventListener(
+      "webglcontextrestored",
+      this.handleContextRestored,
+    );
     this.reducedMotionQuery?.removeEventListener(
       "change",
       this.handleReducedMotionChange,
     );
+    this.statsOverlay?.dispose();
+    this.frameWindow.clear();
     this.clear();
     this.waterScenery.dispose();
     this.scene.background = null;
@@ -1811,6 +1883,171 @@ export class DisplayScene {
     }
   };
 
+  private getTargetPixelRatio(): number {
+    const settings = getQualitySettings(this.qualityState);
+    return Math.min(window.devicePixelRatio || 1, settings.maxPixelRatio);
+  }
+
+  private applyQualitySettings(forceResize: boolean): void {
+    const settings = getQualitySettings(this.qualityState);
+    this.waterScenery.setQuality({
+      bubbleScale: settings.bubbleScale,
+      raysAndShimmer: settings.raysAndShimmer,
+    });
+
+    const targetDpr = this.getTargetPixelRatio();
+    if (
+      forceResize ||
+      Math.abs(this.renderer.getPixelRatio() - targetDpr) > 1e-6
+    ) {
+      const width = Math.max(1, window.innerWidth);
+      const height = Math.max(1, window.innerHeight);
+      this.renderer.setPixelRatio(targetDpr);
+      this.renderer.setSize(width, height);
+    }
+  }
+
+  private updateStatsOverlay(nowMs: number, force: boolean): void {
+    if (!this.statsOverlay || this.disposed) {
+      return;
+    }
+    const summary = this.frameWindow.summarize(nowMs);
+    this.statsOverlay.update(
+      {
+        fps: summary.fps,
+        slowestFrameMs: summary.slowestFrameMs,
+        animals: this.fishEntries.length,
+        geometries: this.renderer.info.memory.geometries,
+        textures: this.renderer.info.memory.textures,
+      },
+      nowMs,
+      force,
+    );
+  }
+
+  private rebuildAfterContextRestore(): void {
+    this.clearSplashes();
+
+    this.scene.background = null;
+    this.backgroundTexture?.dispose();
+    const bg = createGradientBackground(
+      this.theme.background.top,
+      this.theme.background.bottom,
+    );
+    if (bg instanceof THREE.CanvasTexture) {
+      this.backgroundTexture = bg;
+      this.scene.background = bg;
+    } else {
+      this.backgroundTexture = null;
+      this.scene.background = bg;
+    }
+
+    this.waterScenery.dispose();
+    this.waterScenery = new WaterScenery(
+      this.scene,
+      this.theme,
+      this.getWaterViewport(),
+      { reducedMotion: this.reducedMotion },
+    );
+
+    const allEntries = [...this.fishEntries, ...this.leavingEntries];
+    for (const entry of allEntries) {
+      const prevVisible = entry.mesh.visible;
+      const prevOpacity = entry.material.opacity;
+      const prevDepthTest = entry.material.depthTest;
+      const prevPos = entry.mesh.position.clone();
+      const prevRot = entry.mesh.rotation.clone();
+      const prevScale = entry.mesh.scale.clone();
+
+      this.scene.remove(entry.mesh);
+      entry.geometry.dispose();
+      entry.material.dispose();
+      entry.texture.dispose();
+
+      const texture = createFishTexture(entry.textureSource);
+      const { geometry, material, isPuffyMaterial } = this.buildFishRenderables(
+        this.currentLook,
+        entry.alphaGrid,
+        entry.width,
+        entry.height,
+        entry.swimAxis,
+        texture,
+        entry.waveUniforms,
+      );
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.rotation.order = "ZYX";
+      mesh.position.copy(prevPos);
+      mesh.rotation.copy(prevRot);
+      mesh.scale.copy(prevScale);
+      mesh.visible = prevVisible;
+
+      entry.texture = texture;
+      entry.geometry = geometry;
+      entry.material = material;
+      entry.isPuffyMaterial = isPuffyMaterial;
+      entry.isPuffyFading = false;
+      entry.mesh = mesh;
+
+      material.depthTest = prevDepthTest;
+      this.applyMaterialOpacity(entry, prevOpacity);
+      this.scene.add(mesh);
+    }
+
+    this.applyQualitySettings(true);
+    this.updateRenderOrder();
+    this.renderer.render(this.scene, this.camera);
+    this.updateStatsOverlay(performance.now(), true);
+  }
+
+  private readonly handleVisibilityChange = (): void => {
+    this.lastFrameTime = null;
+    this.skipNextInterval = true;
+  };
+
+  private readonly handleContextLost = (event: Event): void => {
+    event.preventDefault();
+    if (this.disposed) {
+      return;
+    }
+    this.contextLost = true;
+    this.lastFrameTime = null;
+    this.skipNextInterval = true;
+    if (this.rafId !== null) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.contextLostTimer === null) {
+      this.contextLostTimer = window.setTimeout(() => {
+        this.contextLostTimer = null;
+        if (this.disposed || !this.contextLost) {
+          return;
+        }
+        attemptContextLostReload(
+          getSafeSessionStorage(),
+          Date.now(),
+          () => window.location.reload(),
+        );
+      }, CONTEXT_LOST_RELOAD_DELAY_MS);
+    }
+  };
+
+  private readonly handleContextRestored = (): void => {
+    if (this.contextLostTimer !== null) {
+      window.clearTimeout(this.contextLostTimer);
+      this.contextLostTimer = null;
+    }
+    if (this.disposed) {
+      return;
+    }
+    this.contextLost = false;
+    this.lastFrameTime = null;
+    this.skipNextInterval = true;
+    this.rebuildAfterContextRestore();
+    if (this.rafId === null && !this.disposed) {
+      this.rafId = window.requestAnimationFrame(this.tick);
+    }
+  };
+
   private readonly handleResize = (): void => {
     if (this.disposed) {
       return;
@@ -1821,22 +2058,23 @@ export class DisplayScene {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.qrRectDirty = true;
-    this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO),
-    );
+    this.renderer.setPixelRatio(this.getTargetPixelRatio());
     this.renderer.setSize(width, height);
     this.waterScenery.resize(this.getWaterViewport());
-    this.renderer.render(this.scene, this.camera);
+    if (!this.contextLost) {
+      this.renderer.render(this.scene, this.camera);
+    }
   };
 
   private readonly tick = (now: number): void => {
-    if (this.disposed) {
+    if (this.disposed || this.contextLost) {
       return;
     }
 
     const frameStart = performance.now();
-    const rawDt =
-      this.lastFrameTime === null ? 0 : (now - this.lastFrameTime) / 1000;
+    const rawIntervalMs =
+      this.lastFrameTime === null ? 0 : now - this.lastFrameTime;
+    const rawDt = rawIntervalMs / 1000;
     this.lastFrameTime = now;
     const dt = Math.min(Math.max(rawDt, 0), MAX_DT_SECONDS);
 
@@ -2060,6 +2298,28 @@ export class DisplayScene {
     this.frameSamples[this.frameSampleIndex] = frameDuration;
     this.frameSampleIndex = (this.frameSampleIndex + 1) % FRAME_TIME_WINDOW;
     this.frameSampleCount += 1;
+
+    if (document.hidden) {
+      this.skipNextInterval = true;
+    } else if (this.skipNextInterval) {
+      this.skipNextInterval = false;
+    } else if (
+      rawIntervalMs > 0 &&
+      rawIntervalMs <= MAX_TRACKED_FRAME_INTERVAL_MS
+    ) {
+      this.frameWindow.record(now, rawIntervalMs);
+      const prevLevel = this.qualityState.level;
+      this.qualityState = stepQuality(
+        this.qualityState,
+        rawIntervalMs,
+        rawIntervalMs / 1000,
+      );
+      if (this.qualityState.level !== prevLevel) {
+        this.applyQualitySettings(false);
+      }
+    }
+
+    this.updateStatsOverlay(now, false);
 
     this.rafId = window.requestAnimationFrame(this.tick);
   };

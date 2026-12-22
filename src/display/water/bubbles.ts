@@ -81,6 +81,7 @@ export class BubblesEffect implements WaterEffect {
   private time = 0;
   private animalBubbles: AnimalBubbleState[] = [];
   private emitCooldown = 1.4;
+  private densityScale = 1;
   private reducedMotion: boolean;
   private disposed = false;
 
@@ -163,7 +164,7 @@ export class BubblesEffect implements WaterEffect {
       this.disposed ||
       this.reducedMotion ||
       this.emitCooldown > 0 ||
-      this.animalBubbles.length >= MAX_ANIMAL_BUBBLES
+      this.animalBubbles.length >= this.maxActiveAnimalBubbles()
     ) {
       return;
     }
@@ -177,7 +178,26 @@ export class BubblesEffect implements WaterEffect {
     this.animalBubbles.push(
       createAnimalBubble({ x, y, z, topY }, this.random),
     );
-    this.emitCooldown = 1.6 + this.random() * 2.2;
+    const cooldownScale = this.densityScale < 1 ? 1.8 : 1;
+    this.emitCooldown = (1.6 + this.random() * 2.2) * cooldownScale;
+  }
+
+  setDensityScale(scale: number): void {
+    if (this.disposed) {
+      return;
+    }
+    const clamped = Number.isFinite(scale)
+      ? Math.max(0, Math.min(1, scale))
+      : 1;
+    if (clamped === this.densityScale) {
+      return;
+    }
+    this.densityScale = clamped;
+    const maxAnimal = this.maxActiveAnimalBubbles();
+    if (this.animalBubbles.length > maxAnimal) {
+      this.animalBubbles = this.animalBubbles.slice(0, maxAnimal);
+    }
+    this.syncInstances();
   }
 
   resize(view: Readonly<WaterViewport>): void {
@@ -212,24 +232,42 @@ export class BubblesEffect implements WaterEffect {
     this.material.dispose();
   }
 
+  private maxActiveAnimalBubbles(): number {
+    if (this.densityScale <= 0) {
+      return 0;
+    }
+    return Math.max(1, Math.round(MAX_ANIMAL_BUBBLES * this.densityScale));
+  }
+
   private syncInstances(): void {
     let slot = 0;
 
     for (const stream of this.streams) {
       const vis = visibleSizeAtZ(this.view, stream.z);
-      for (const bubble of stream.bubbles) {
-        const evaluated = evaluateStreamBubble(stream, bubble, this.time);
-        const x = (evaluated.u - 0.5) * vis.width;
-        const y = (evaluated.v - 0.5) * vis.height;
-        const radius = evaluated.radiusFraction * vis.height;
+      const visibleCount =
+        this.densityScale <= 0
+          ? 0
+          : Math.max(1, Math.round(stream.bubbles.length * this.densityScale));
 
-        this.writeSlot(slot, x, y, evaluated.z, radius, evaluated.opacity);
+      for (let i = 0; i < stream.bubbles.length; i += 1) {
+        if (i < visibleCount) {
+          const bubble = stream.bubbles[i];
+          const evaluated = evaluateStreamBubble(stream, bubble, this.time);
+          const x = (evaluated.u - 0.5) * vis.width;
+          const y = (evaluated.v - 0.5) * vis.height;
+          const radius = evaluated.radiusFraction * vis.height;
+
+          this.writeSlot(slot, x, y, evaluated.z, radius, evaluated.opacity);
+        } else {
+          this.writeSlot(slot, 0, 0, -20, 0, 0);
+        }
         slot += 1;
       }
     }
 
+    const maxAnimal = this.maxActiveAnimalBubbles();
     for (let i = 0; i < MAX_ANIMAL_BUBBLES; i += 1) {
-      const animalBubble = this.animalBubbles[i];
+      const animalBubble = i < maxAnimal ? this.animalBubbles[i] : undefined;
       if (animalBubble) {
         const evaluated = evaluateAnimalBubble(animalBubble);
         if (evaluated.alive && evaluated.opacity > 0.001) {

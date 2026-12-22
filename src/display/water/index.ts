@@ -17,6 +17,7 @@ import {
 export class WaterScenery {
   private readonly activeNames: readonly SceneryName[];
   private readonly effects: readonly WaterEffect[];
+  private readonly raysEffect: RaysEffect | null;
   private readonly bubblesEffect: BubblesEffect | null;
   private readonly seaweedEffect: SeaweedEffect | null;
   private readonly hasFloorEffect: boolean;
@@ -40,19 +41,19 @@ export class WaterScenery {
     );
 
     const effects: WaterEffect[] = [];
+    let rays: RaysEffect | null = null;
     let bubbles: BubblesEffect | null = null;
     let seaweed: SeaweedEffect | null = null;
 
     for (const name of this.activeNames) {
       switch (name) {
         case "rays":
-          effects.push(
-            new RaysEffect(scene, palette, view, {
-              includeShimmer: this.hasFloorEffect,
-              reducedMotion: this.reducedMotion,
-              random: options.random,
-            }),
-          );
+          rays = new RaysEffect(scene, palette, view, {
+            includeShimmer: this.hasFloorEffect,
+            reducedMotion: this.reducedMotion,
+            random: options.random,
+          });
+          effects.push(rays);
           break;
         case "floor":
           effects.push(new FloorEffect(scene, palette, view, options.random));
@@ -75,6 +76,7 @@ export class WaterScenery {
     }
 
     this.effects = effects;
+    this.raysEffect = rays;
     this.bubblesEffect = bubbles;
     this.seaweedEffect = seaweed;
   }
@@ -109,6 +111,17 @@ export class WaterScenery {
     for (const effect of this.effects) {
       effect.setReducedMotion(reduced);
     }
+  }
+
+  setQuality(options: {
+    readonly bubbleScale: number;
+    readonly raysAndShimmer: boolean;
+  }): void {
+    if (this.disposed) {
+      return;
+    }
+    this.bubblesEffect?.setDensityScale(options.bubbleScale);
+    this.raysEffect?.setEnabled(options.raysAndShimmer);
   }
 
   maybeEmitAnimalBubble(x: number, y: number, z: number): void {
