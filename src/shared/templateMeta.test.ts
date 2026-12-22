@@ -122,11 +122,16 @@ describe("loadTemplateMeta", () => {
     const known = new Set(["fish-basic", "fish-shark"]);
     const first = await loadTemplateMeta("aquarium", "mystery-fish", known);
     const second = await loadTemplateMeta("aquarium", "mystery-fish", known);
+    const fromArray = await loadTemplateMeta("aquarium", "other-mystery", [
+      "fish-basic",
+      "fish-shark",
+    ]);
 
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalledTimes(2);
     expect(first).toEqual(DEFAULT_TEMPLATE_META);
     expect(second).toEqual(DEFAULT_TEMPLATE_META);
+    expect(fromArray).toEqual(DEFAULT_TEMPLATE_META);
   });
 
   it("returns defaults with one console.warn when template id or theme name is invalid", async () => {

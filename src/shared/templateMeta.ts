@@ -35,7 +35,7 @@ function hasTemplateId(
   knownTemplates: ReadonlySet<string> | readonly string[],
   templateId: string,
 ): boolean {
-  if (knownTemplates instanceof Set) {
+  if ("has" in knownTemplates) {
     return knownTemplates.has(templateId);
   }
   return knownTemplates.includes(templateId);
