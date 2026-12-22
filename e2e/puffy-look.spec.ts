@@ -298,6 +298,14 @@ test("with 30 animals, switching looks ten times leaves geometries and textures 
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 
+  const baseline = await page.evaluate(() => {
+    const display = window.__lc?.display;
+    if (!display) {
+      throw new Error("window.__lc.display is not registered");
+    }
+    return display.rendererInfo();
+  });
+
   const discUrl = await createSolidDiscDataUrl(page, "#22c55e", 96);
   const drawings = Array.from({ length: 30 }, (_, index) =>
     makeDrawing(`animal-${index}`, discUrl),
@@ -329,8 +337,8 @@ test("with 30 animals, switching looks ten times leaves geometries and textures 
 
   expect(before.count).toBe(30);
   expect(before.look).toBe("flat");
-  expect(before.info.geometries).toBe(30);
-  expect(before.info.textures).toBeGreaterThanOrEqual(30);
+  expect(before.info.geometries).toBe(baseline.geometries + 30);
+  expect(before.info.textures).toBe(baseline.textures + 30);
 
   for (let i = 0; i < 10; i += 1) {
     await page.keyboard.press("L");

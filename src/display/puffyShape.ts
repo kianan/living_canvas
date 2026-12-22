@@ -677,11 +677,11 @@ function triangulatePuffyGrid(
           emitDoubleSidedTri(e1, c2, e2);
           break;
         case 5: {
-          emitDoubleSidedTri(e3, c0, e0);
-          emitDoubleSidedTri(e1, c2, e2);
           if (m0 + m1 + m2 + m3 > 0) {
-            emitDoubleSidedTri(e0, e1, e2);
-            emitDoubleSidedTri(e0, e2, e3);
+            emitFan([c0, e0, e1, c2, e2, e3]);
+          } else {
+            emitDoubleSidedTri(e3, c0, e0);
+            emitDoubleSidedTri(e1, c2, e2);
           }
           break;
         }
@@ -698,11 +698,11 @@ function triangulatePuffyGrid(
           emitFan([e2, c3, c0, e0]);
           break;
         case 10: {
-          emitDoubleSidedTri(e0, c1, e1);
-          emitDoubleSidedTri(e2, c3, e3);
           if (m0 + m1 + m2 + m3 > 0) {
-            emitDoubleSidedTri(e1, e2, e3);
-            emitDoubleSidedTri(e1, e3, e0);
+            emitFan([c1, e1, e2, c3, e3, e0]);
+          } else {
+            emitDoubleSidedTri(e0, c1, e1);
+            emitDoubleSidedTri(e2, c3, e3);
           }
           break;
         }
