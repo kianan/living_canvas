@@ -10,12 +10,14 @@ import {
 import { isTestMode, registerTestHooks } from "../shared/testHooks";
 import { loadTheme } from "../shared/theme";
 import { getTransport } from "../shared/transport";
+import { createPointerHider, toggleFullscreen } from "./pointerHide";
 import {
   createDisplayScene,
   WEBGL_FALLBACK_MESSAGE,
   type DisplayScene,
 } from "./scene";
 import { DisplayTankSync } from "./tankSync";
+import { createWakeLockController } from "./wakeLock";
 
 const page = getPageMeta("display");
 const app = document.querySelector<HTMLElement>("#app") ?? document.body;
@@ -56,6 +58,8 @@ function showWebGLFallback(): void {
 let activeScene: DisplayScene | null = null;
 let pageDisposed = false;
 const tankSync = new DisplayTankSync(() => getTransport());
+const wakeLock = createWakeLockController();
+const pointerHider = createPointerHider();
 
 async function initTheme(target: HTMLElement): Promise<void> {
   try {
@@ -199,6 +203,8 @@ const handleKeyDown = (event: KeyboardEvent): void => {
     void startNewTank();
   } else if (key === "l") {
     activeScene?.toggleLook();
+  } else if (key === "f") {
+    void toggleFullscreen();
   }
 };
 
@@ -209,6 +215,8 @@ const handlePageHide = (): void => {
   pageDisposed = true;
   window.removeEventListener("keydown", handleKeyDown);
   window.removeEventListener("pagehide", handlePageHide);
+  pointerHider.dispose();
+  wakeLock.dispose();
   tankSync.dispose();
   activeScene?.dispose();
   activeScene = null;

@@ -154,7 +154,7 @@ describe("aquarium theme files", () => {
 
     expect(manifest.name).toBe("aquarium");
     expect(manifest.title).toBe("Aquarium");
-    expect(manifest.maxOnScreen).toBe(30);
+    expect(manifest.maxOnScreen).toBe(40);
     expect(manifest.motion).toBe("swim");
     expect(manifest.templates).toContain("fish-basic");
   });

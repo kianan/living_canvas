@@ -153,6 +153,7 @@ export class RaysEffect implements WaterEffect {
 
   private view: WaterViewport;
   private time = 0;
+  private enabled = true;
   private reducedMotion: boolean;
   private disposed = false;
 
@@ -225,13 +226,13 @@ export class RaysEffect implements WaterEffect {
       this.shimmerMesh = null;
     }
 
-    this.group.visible = !this.reducedMotion;
+    this.group.visible = !this.reducedMotion && this.enabled;
     this.scene.add(this.group);
     this.resize(view);
   }
 
   update(dt: number): void {
-    if (this.disposed || this.reducedMotion) {
+    if (this.disposed || this.reducedMotion || !this.enabled) {
       return;
     }
     this.time = stepRaysTime(this.time, dt);
@@ -262,7 +263,15 @@ export class RaysEffect implements WaterEffect {
       return;
     }
     this.reducedMotion = reduced;
-    this.group.visible = !reduced;
+    this.group.visible = !this.reducedMotion && this.enabled;
+  }
+
+  setEnabled(enabled: boolean): void {
+    if (this.disposed || this.enabled === enabled) {
+      return;
+    }
+    this.enabled = enabled;
+    this.group.visible = !this.reducedMotion && this.enabled;
   }
 
   dispose(): void {

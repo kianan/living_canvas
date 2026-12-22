@@ -5,7 +5,7 @@
     "top": "#1b7fbd",
     "bottom": "#08294d"
   },
-  "maxOnScreen": 30,
+  "maxOnScreen": 40,
   "motion": "swim",
   "templates": [
     "fish-basic",
