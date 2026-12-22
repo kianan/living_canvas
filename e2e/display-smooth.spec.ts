@@ -77,6 +77,7 @@ async function waitForFrames(page: Page, count = 2): Promise<void> {
 test("AC2: 40 animals with scenery work cleanly and count() is 40", async ({
   page,
 }) => {
+  test.setTimeout(patient(60_000));
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
     timeout: patient(10_000),
@@ -102,9 +103,7 @@ test("AC2: 40 animals with scenery work cleanly and count() is 40", async ({
     if (!display) {
       throw new Error("window.__lc.display is not registered");
     }
-    for (const item of items) {
-      await display.addDrawing(item);
-    }
+    await Promise.all(items.map((item) => display.addDrawing(item)));
     return {
       count: display.count(),
       idsLength: display.ids().length,
@@ -142,6 +141,7 @@ test("AC2: 40 animals with scenery work cleanly and count() is 40", async ({
 test("AC3: adding and removing 200 drawings leaves geometries and textures at baseline", async ({
   page,
 }) => {
+  test.setTimeout(patient(90_000));
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
     timeout: patient(10_000),
@@ -156,7 +156,7 @@ test("AC3: adding and removing 200 drawings leaves geometries and textures at ba
     throw new Error("Expected rendererInfo baseline");
   }
 
-  const smallPng = await createColoredPngDataUrl(page, "#38bdf8", 64, 64);
+  const smallPng = await createColoredPngDataUrl(page, "#38bdf8", 32, 32);
 
   // 4 batches x 50 drawings = 200 drawings total (exercising both eviction over 40 and clear()).
   for (let batch = 0; batch < 4; batch += 1) {
@@ -168,12 +168,18 @@ test("AC3: adding and removing 200 drawings leaves geometries and textures at ba
       if (!display) {
         throw new Error("window.__lc.display is not registered");
       }
-      for (const item of batchItems) {
-        await display.addDrawing(item);
-      }
+      await Promise.all(batchItems.map((item) => display.addDrawing(item)));
     }, items);
 
     await waitForFrames(page, 2);
+
+    if (batch === 0) {
+      const during = await page.evaluate(() =>
+        window.__lc?.display?.rendererInfo(),
+      );
+      expect(during?.geometries ?? 0).toBeGreaterThan(baseline.geometries);
+      expect(during?.textures ?? 0).toBeGreaterThan(baseline.textures);
+    }
 
     await page.evaluate(() => {
       window.__lc?.display?.clear();

@@ -198,6 +198,26 @@ describe("quality adaptation", () => {
     expect(upOneLong.level).toBe(0);
     expect(upManyShort.level).toBe(0);
     expect(upOneLong.failures).toEqual(upManyShort.failures);
+
+    // Recovering from a brief slow stretch into a 60 s good stretch matches for 1 step vs many.
+    const afterBriefSlow = stepQuality(
+      stepQuality(createQualityState(), 28, STEP_DOWN_SECONDS),
+      26,
+      2,
+    );
+    const recoverOneLong = stepQuality(afterBriefSlow, 16, STEP_UP_SECONDS);
+    const recoverManyShort = runConstant(
+      afterBriefSlow,
+      16,
+      STEP_UP_SECONDS,
+      0.5,
+    );
+    expect(recoverOneLong.level).toBe(0);
+    expect(recoverManyShort.level).toBe(0);
+    expect(recoverOneLong.goodSeconds).toBeCloseTo(
+      recoverManyShort.goodSeconds,
+      6,
+    );
   });
 
   it("ignores non-positive or non-finite inputs", () => {

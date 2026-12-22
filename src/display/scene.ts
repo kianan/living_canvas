@@ -169,6 +169,15 @@ interface AlphaGrid {
   readonly alphaHeight: number;
 }
 
+interface SavedFishVisualState {
+  readonly visible: boolean;
+  readonly opacity: number;
+  readonly depthTest: boolean;
+  readonly position: THREE.Vector3;
+  readonly rotation: THREE.Euler;
+  readonly scale: THREE.Vector3;
+}
+
 interface FishEntry {
   readonly id: string;
   readonly instanceId: number;
@@ -188,6 +197,8 @@ interface FishEntry {
   isPuffyFading: boolean;
   texture: THREE.Texture;
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  gpuDisposed: boolean;
+  savedVisualState: SavedFishVisualState | null;
   readonly waveUniforms: BodyWaveUniforms;
   wavePhase: number;
   tankAnimal: TankAnimalState;
@@ -949,6 +960,8 @@ export class DisplayScene {
       isPuffyFading: false,
       texture,
       mesh,
+      gpuDisposed: false,
+      savedVisualState: null,
       waveUniforms,
       wavePhase: motionKind === "swim" ? wavePhase : initialPose.bodyWave.phase,
       tankAnimal,
@@ -1785,10 +1798,14 @@ export class DisplayScene {
     }
     this.activeByInstanceId.delete(entry.instanceId);
     this.leavingByInstanceId.delete(entry.instanceId);
-    this.scene.remove(entry.mesh);
-    entry.geometry.dispose();
-    entry.material.dispose();
-    entry.texture.dispose();
+    if (!entry.gpuDisposed) {
+      this.scene.remove(entry.mesh);
+      entry.geometry.dispose();
+      entry.material.dispose();
+      entry.texture.dispose();
+      entry.gpuDisposed = true;
+    }
+    entry.savedVisualState = null;
   }
 
   private updateRenderOrder(): void {
@@ -1925,11 +1942,43 @@ export class DisplayScene {
     );
   }
 
-  private rebuildAfterContextRestore(): void {
+  private releaseLostContextResources(): void {
+    // Release GPU objects while the WebGL context is lost (`gl.isContextLost() === true`).
+    // Per the WebGL spec, `gl.delete*` calls on a lost context are silent no-ops, whereas
+    // disposing pre-loss resources after `webglcontextrestored` triggers Three.js's old
+    // dispose listeners against the restored context and logs INVALID_OPERATION on WebKit.
     this.clearSplashes();
 
     this.scene.background = null;
-    this.backgroundTexture?.dispose();
+    if (this.backgroundTexture) {
+      this.backgroundTexture.dispose();
+      this.backgroundTexture = null;
+    }
+
+    this.waterScenery.dispose();
+
+    const allEntries = [...this.fishEntries, ...this.leavingEntries];
+    for (const entry of allEntries) {
+      if (entry.gpuDisposed) {
+        continue;
+      }
+      entry.savedVisualState = {
+        visible: entry.mesh.visible,
+        opacity: entry.material.opacity,
+        depthTest: entry.material.depthTest,
+        position: entry.mesh.position.clone(),
+        rotation: entry.mesh.rotation.clone(),
+        scale: entry.mesh.scale.clone(),
+      };
+      this.scene.remove(entry.mesh);
+      entry.geometry.dispose();
+      entry.material.dispose();
+      entry.texture.dispose();
+      entry.gpuDisposed = true;
+    }
+  }
+
+  private rebuildAfterContextRestore(): void {
     const bg = createGradientBackground(
       this.theme.background.top,
       this.theme.background.bottom,
@@ -1942,7 +1991,6 @@ export class DisplayScene {
       this.scene.background = bg;
     }
 
-    this.waterScenery.dispose();
     this.waterScenery = new WaterScenery(
       this.scene,
       this.theme,
@@ -1952,18 +2000,54 @@ export class DisplayScene {
 
     const allEntries = [...this.fishEntries, ...this.leavingEntries];
     for (const entry of allEntries) {
-      const prevVisible = entry.mesh.visible;
-      const prevOpacity = entry.material.opacity;
-      const prevDepthTest = entry.material.depthTest;
-      const prevPos = entry.mesh.position.clone();
-      const prevRot = entry.mesh.rotation.clone();
-      const prevScale = entry.mesh.scale.clone();
+      if (!entry.gpuDisposed) {
+        // Added while context was lost (never uploaded to WebGL, already in scene).
+        const wantPuffy = this.currentLook === "puffy";
+        const currentlyFlat =
+          !entry.isPuffyMaterial &&
+          entry.geometry instanceof THREE.PlaneGeometry;
+        if (wantPuffy === currentlyFlat) {
+          const prevVisible = entry.mesh.visible;
+          const prevOpacity = entry.material.opacity;
+          const prevDepthTest = entry.material.depthTest;
+          const prevPos = entry.mesh.position.clone();
+          const prevRot = entry.mesh.rotation.clone();
+          const prevScale = entry.mesh.scale.clone();
 
-      this.scene.remove(entry.mesh);
-      entry.geometry.dispose();
-      entry.material.dispose();
-      entry.texture.dispose();
+          this.scene.remove(entry.mesh);
+          entry.geometry.dispose();
+          entry.material.dispose();
 
+          const { geometry, material, isPuffyMaterial } =
+            this.buildFishRenderables(
+              this.currentLook,
+              entry.alphaGrid,
+              entry.width,
+              entry.height,
+              entry.swimAxis,
+              entry.texture,
+              entry.waveUniforms,
+            );
+          const mesh = new THREE.Mesh(geometry, material);
+          mesh.rotation.order = "ZYX";
+          mesh.position.copy(prevPos);
+          mesh.rotation.copy(prevRot);
+          mesh.scale.copy(prevScale);
+          mesh.visible = prevVisible;
+
+          entry.geometry = geometry;
+          entry.material = material;
+          entry.isPuffyMaterial = isPuffyMaterial;
+          entry.isPuffyFading = false;
+          entry.mesh = mesh;
+          material.depthTest = prevDepthTest;
+          this.applyMaterialOpacity(entry, prevOpacity);
+          this.scene.add(mesh);
+        }
+        continue;
+      }
+
+      const saved = entry.savedVisualState;
       const texture = createFishTexture(entry.textureSource);
       const { geometry, material, isPuffyMaterial } = this.buildFishRenderables(
         this.currentLook,
@@ -1976,10 +2060,12 @@ export class DisplayScene {
       );
       const mesh = new THREE.Mesh(geometry, material);
       mesh.rotation.order = "ZYX";
-      mesh.position.copy(prevPos);
-      mesh.rotation.copy(prevRot);
-      mesh.scale.copy(prevScale);
-      mesh.visible = prevVisible;
+      if (saved) {
+        mesh.position.copy(saved.position);
+        mesh.rotation.copy(saved.rotation);
+        mesh.scale.copy(saved.scale);
+        mesh.visible = saved.visible;
+      }
 
       entry.texture = texture;
       entry.geometry = geometry;
@@ -1987,9 +2073,13 @@ export class DisplayScene {
       entry.isPuffyMaterial = isPuffyMaterial;
       entry.isPuffyFading = false;
       entry.mesh = mesh;
+      entry.gpuDisposed = false;
+      entry.savedVisualState = null;
 
-      material.depthTest = prevDepthTest;
-      this.applyMaterialOpacity(entry, prevOpacity);
+      if (saved) {
+        material.depthTest = saved.depthTest;
+        this.applyMaterialOpacity(entry, saved.opacity);
+      }
       this.scene.add(mesh);
     }
 
@@ -2016,6 +2106,7 @@ export class DisplayScene {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    this.releaseLostContextResources();
     if (this.contextLostTimer === null) {
       this.contextLostTimer = window.setTimeout(() => {
         this.contextLostTimer = null;

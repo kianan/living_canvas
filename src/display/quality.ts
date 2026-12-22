@@ -147,7 +147,12 @@ export function stepQuality(
     iterations += 1;
 
     if (slowSeconds > 0 || frameMs > SLOW_FRAME_THRESHOLD_MS) {
-      goodSeconds = 0;
+      if (frameMs > SLOW_FRAME_THRESHOLD_MS) {
+        goodSeconds = 0;
+      }
+
+      const stepUpAllowed =
+        level > 0 && failures[level - 1] < MAX_LEVEL_FAILURES;
 
       if (slowSeconds > 0 && frameMs < SLOW_FRAME_THRESHOLD_MS) {
         // Compute how long until the running slow-interval average drops back to <= threshold.
@@ -164,13 +169,18 @@ export function stepQuality(
         if (timeToRecover <= timeToStepDown + TIME_EPSILON) {
           if (remaining + TIME_EPSILON >= timeToRecover) {
             remaining = Math.max(0, remaining - timeToRecover);
+            if (stepUpAllowed) {
+              goodSeconds += timeToRecover;
+            }
             slowSeconds = 0;
             slowTotalMs = 0;
             continue;
           }
           slowSeconds += remaining;
           slowTotalMs += frameMs * remaining;
-          remaining = 0;
+          if (stepUpAllowed) {
+            goodSeconds += remaining;
+          }
           break;
         }
 
@@ -183,12 +193,15 @@ export function stepQuality(
           }
           slowSeconds = 0;
           slowTotalMs = 0;
+          goodSeconds = 0;
           continue;
         }
 
         slowSeconds += remaining;
         slowTotalMs += frameMs * remaining;
-        remaining = 0;
+        if (stepUpAllowed) {
+          goodSeconds += remaining;
+        }
         break;
       }
 
@@ -196,7 +209,9 @@ export function stepQuality(
         // Already at the lowest quality level; never remove animals.
         slowSeconds = 0;
         slowTotalMs = 0;
-        remaining = 0;
+        if (frameMs <= SLOW_FRAME_THRESHOLD_MS && stepUpAllowed) {
+          continue;
+        }
         break;
       }
 
@@ -207,12 +222,15 @@ export function stepQuality(
         level += 1;
         slowSeconds = 0;
         slowTotalMs = 0;
+        goodSeconds = 0;
         continue;
       }
 
       slowSeconds += remaining;
       slowTotalMs += frameMs * remaining;
-      remaining = 0;
+      if (frameMs <= SLOW_FRAME_THRESHOLD_MS && stepUpAllowed) {
+        goodSeconds += remaining;
+      }
       break;
     }
 
@@ -220,7 +238,6 @@ export function stepQuality(
     const stepUpAllowed = level > 0 && failures[level - 1] < MAX_LEVEL_FAILURES;
     if (!stepUpAllowed) {
       goodSeconds = 0;
-      remaining = 0;
       break;
     }
 
@@ -235,7 +252,7 @@ export function stepQuality(
     }
 
     goodSeconds += remaining;
-    remaining = 0;
+    break;
   }
 
   return {
