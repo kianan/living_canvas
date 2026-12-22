@@ -1,8 +1,16 @@
+import "./style.css";
+import { toDataURL } from "qrcode";
 import { getPageMeta } from "../shared/pages";
+import {
+  buildJoinUrl,
+  getOrCreateSessionId,
+  newSession,
+  type SessionStorage,
+} from "../shared/session";
 import { loadTheme } from "../shared/theme";
 
 const page = getPageMeta("display");
-const app = document.querySelector("#app") ?? document.body;
+const app = document.querySelector<HTMLElement>("#app") ?? document.body;
 
 const heading = document.querySelector("h1");
 if (heading) {
@@ -34,3 +42,116 @@ async function initTheme(target: HTMLElement): Promise<void> {
 }
 
 void initTheme(themeTitle);
+
+function getSafeLocalStorage(): SessionStorage {
+  try {
+    return window.localStorage;
+  } catch {
+    return {
+      getItem: () => null,
+      setItem: () => {
+        // Ignore when localStorage is inaccessible.
+      },
+    };
+  }
+}
+
+function getOrCreateQrElements(): {
+  qrImage: HTMLImageElement;
+  joinUrlEl: HTMLElement;
+} {
+  let qrCard = document.querySelector<HTMLElement>(".qr-card");
+  let qrImage = document.querySelector<HTMLImageElement>('[data-testid="qr"]');
+  let joinUrlEl = document.querySelector<HTMLElement>(
+    '[data-testid="join-url"]',
+  );
+
+  if (!qrCard) {
+    qrCard = document.createElement("aside");
+    qrCard.className = "qr-card";
+    qrCard.setAttribute("aria-label", "Join tank");
+    app.append(qrCard);
+  }
+
+  if (!qrImage) {
+    qrImage = document.createElement("img");
+    qrImage.className = "qr-image";
+    qrImage.dataset.testid = "qr";
+    qrImage.width = 180;
+    qrImage.height = 180;
+    qrImage.alt = "QR code to open the coloring page for this tank";
+    qrCard.prepend(qrImage);
+  }
+
+  if (!joinUrlEl) {
+    joinUrlEl = document.createElement("p");
+    joinUrlEl.className = "join-url";
+    joinUrlEl.dataset.testid = "join-url";
+    qrCard.append(joinUrlEl);
+  }
+
+  return { qrImage, joinUrlEl };
+}
+
+export type SessionChangeListener = (sessionId: string) => void;
+
+const sessionChangeListeners: SessionChangeListener[] = [];
+
+export function onSessionChange(listener: SessionChangeListener): () => void {
+  sessionChangeListeners.push(listener);
+  return () => {
+    const index = sessionChangeListeners.indexOf(listener);
+    if (index !== -1) {
+      sessionChangeListeners.splice(index, 1);
+    }
+  };
+}
+
+const storage = getSafeLocalStorage();
+const { qrImage, joinUrlEl } = getOrCreateQrElements();
+let qrRenderToken = 0;
+
+async function applySession(sessionId: string): Promise<void> {
+  app.dataset.sessionId = sessionId;
+  const joinUrl = buildJoinUrl(window.location.origin, sessionId);
+  joinUrlEl.textContent = joinUrl;
+
+  for (const listener of sessionChangeListeners) {
+    listener(sessionId);
+  }
+
+  const renderToken = ++qrRenderToken;
+  try {
+    const dataUrl = await toDataURL(joinUrl, {
+      width: 180,
+      margin: 2,
+    });
+    if (renderToken === qrRenderToken) {
+      qrImage.src = dataUrl;
+    }
+  } catch {
+    // Keep the display page error-free if canvas QR rendering fails.
+  }
+}
+
+export function startNewTank(): Promise<void> {
+  const nextSessionId = newSession(storage);
+  return applySession(nextSessionId);
+}
+
+void applySession(getOrCreateSessionId(storage));
+
+window.addEventListener("keydown", (event) => {
+  if (
+    event.repeat ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.shiftKey
+  ) {
+    return;
+  }
+  if (event.key.toLowerCase() === "n") {
+    void startNewTank();
+  }
+});
