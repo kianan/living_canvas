@@ -1,0 +1,414 @@
+import { newId } from "../shared/id";
+import {
+  parseTemplateSvg,
+  type ColoringCanvas,
+  type PaintSnapshot,
+} from "./canvas/ColoringCanvas";
+import {
+  createChangeFishIcon,
+  createCheckIcon,
+  createCloseIcon,
+} from "./icons";
+import { loadTemplateSvg } from "./template";
+
+export interface LoadedTemplate {
+  readonly id: string;
+  readonly svgString: string;
+  readonly templateDataUrl: string;
+  readonly outlineDataUrl: string;
+}
+
+interface FishDraft {
+  drawingId: string;
+  paint: PaintSnapshot | null;
+  previewDataUrl: string | null;
+}
+
+type ChooserMode = "modal" | "after-send";
+
+export interface FishChooserOptions {
+  readonly app: HTMLElement;
+  readonly canvasArea: HTMLElement;
+  readonly canvasSurface: HTMLElement;
+  readonly canvas: ColoringCanvas;
+  readonly themeName: string;
+  readonly initialTemplateId: string;
+  readonly initialSvgString: string;
+  readonly allTemplateIds: readonly string[];
+  readonly isLocked: () => boolean;
+  readonly onBeforeSwitch?: () => void;
+  readonly onAfterSwitch?: () => void;
+}
+
+export interface FishChooserController {
+  readonly button: HTMLButtonElement | null;
+  getCurrentTemplateId(): string;
+  getCurrentDrawingId(): string;
+  resetSentFish(templateId: string): void;
+  openAfterSend(): void;
+  syncLocked(locked: boolean): void;
+  loadTemplateById(templateId: string): Promise<void>;
+}
+
+function createPreviewLayer(src: string, className: string): HTMLImageElement {
+  const img = document.createElement("img");
+  img.className = `fish-card-layer ${className}`;
+  img.src = src;
+  img.alt = "";
+  img.draggable = false;
+  img.setAttribute("aria-hidden", "true");
+  return img;
+}
+
+export function createFishChooser({
+  app,
+  canvasArea,
+  canvasSurface,
+  canvas,
+  themeName,
+  initialTemplateId,
+  initialSvgString,
+  allTemplateIds,
+  isLocked,
+  onBeforeSwitch,
+  onAfterSwitch,
+}: FishChooserOptions): FishChooserController {
+  const parsedInitial = parseTemplateSvg(initialSvgString);
+  const initialTemplate: LoadedTemplate = {
+    id: initialTemplateId,
+    svgString: initialSvgString,
+    templateDataUrl: parsedInitial.templateDataUrl,
+    outlineDataUrl: parsedInitial.outlineDataUrl,
+  };
+  const templates: LoadedTemplate[] = [initialTemplate];
+  const drafts = new Map<string, FishDraft>();
+  let currentTemplateId = initialTemplate.id;
+  let extraTemplatesSettled = allTemplateIds.length <= 1;
+  let buttonRemoved = allTemplateIds.length <= 1;
+  let activeDialog: HTMLElement | null = null;
+  let activeMode: ChooserMode | null = null;
+  let cleanupListeners: (() => void) | null = null;
+  let switching = false;
+
+  const getDraft = (templateId: string): FishDraft => {
+    let draft = drafts.get(templateId);
+    if (!draft) {
+      draft = {
+        drawingId: newId(),
+        paint: null,
+        previewDataUrl: null,
+      };
+      drafts.set(templateId, draft);
+    }
+    return draft;
+  };
+
+  getDraft(initialTemplate.id);
+
+  let button: HTMLButtonElement | null = null;
+  if (allTemplateIds.length > 1) {
+    button = document.createElement("button");
+    button.type = "button";
+    button.className = "tool-btn change-fish-btn";
+    button.dataset.testid = "change-fish";
+    button.setAttribute("aria-label", "Change fish");
+    button.disabled = true;
+    button.append(createChangeFishIcon());
+  }
+
+  const syncButtonState = (): void => {
+    if (!button || buttonRemoved) {
+      return;
+    }
+    const readyWithChoices = extraTemplatesSettled && templates.length > 1;
+    button.disabled = isLocked() || !readyWithChoices;
+  };
+
+  const syncCurrentDraft = (includeSnapshot: boolean): void => {
+    const draft = getDraft(currentTemplateId);
+    draft.previewDataUrl = canvas.exportPaintPreviewDataUrl();
+    if (includeSnapshot) {
+      draft.paint = canvas.exportPaintSnapshot();
+    }
+  };
+
+  const closeChooser = (restoreFocus: boolean): void => {
+    if (!activeDialog) {
+      return;
+    }
+
+    const wasModal = activeMode === "modal";
+    activeDialog.remove();
+    activeDialog = null;
+    activeMode = null;
+
+    cleanupListeners?.();
+    cleanupListeners = null;
+
+    if (wasModal) {
+      app.inert = false;
+      app.removeAttribute("aria-hidden");
+      if (!isLocked()) {
+        canvas.setEnabled(true);
+      }
+    }
+
+    if (restoreFocus && button && !buttonRemoved && !button.disabled) {
+      button.focus();
+    }
+  };
+
+  const switchToTemplate = async (templateId: string): Promise<void> => {
+    if (switching) {
+      return;
+    }
+    if (templateId === currentTemplateId) {
+      closeChooser(true);
+      return;
+    }
+
+    const target = templates.find((item) => item.id === templateId);
+    if (!target) {
+      closeChooser(true);
+      return;
+    }
+
+    switching = true;
+    try {
+      syncCurrentDraft(true);
+      onBeforeSwitch?.();
+      currentTemplateId = target.id;
+      const targetDraft = getDraft(target.id);
+      await canvas.setTemplate(target.svgString, targetDraft.paint);
+    } finally {
+      switching = false;
+      closeChooser(true);
+      onAfterSwitch?.();
+    }
+  };
+
+  const openChooser = (mode: ChooserMode): void => {
+    if (templates.length <= 1 || isLocked()) {
+      return;
+    }
+
+    if (activeDialog) {
+      closeChooser(false);
+    }
+
+    syncCurrentDraft(false);
+
+    const dialog = document.createElement("div");
+    dialog.className = `fish-chooser fish-chooser--${mode}`;
+    dialog.dataset.testid = "fish-chooser";
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-label", "Choose a fish");
+    if (mode === "modal") {
+      dialog.setAttribute("aria-modal", "true");
+    }
+
+    const panel = document.createElement("div");
+    panel.className = "fish-chooser-panel";
+
+    const bar = document.createElement("div");
+    bar.className = "fish-chooser-bar";
+
+    const closeButton = document.createElement("button");
+    closeButton.type = "button";
+    closeButton.className = "fish-chooser-close";
+    closeButton.setAttribute("aria-label", "Close");
+    closeButton.append(createCloseIcon());
+    closeButton.addEventListener("click", () => {
+      closeChooser(true);
+    });
+    bar.append(closeButton);
+
+    const grid = document.createElement("div");
+    grid.className = "fish-chooser-grid";
+
+    const focusables: HTMLButtonElement[] = [closeButton];
+    let currentCardButton: HTMLButtonElement | null = null;
+
+    for (let i = 0; i < templates.length; i += 1) {
+      const template = templates[i];
+      const draft = getDraft(template.id);
+      const isCurrent = template.id === currentTemplateId;
+
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "fish-card";
+      card.dataset.templateId = template.id;
+      card.setAttribute("aria-label", `Fish ${i + 1}`);
+      card.setAttribute("aria-pressed", isCurrent ? "true" : "false");
+
+      const media = document.createElement("span");
+      media.className = "fish-card-media";
+      media.setAttribute("aria-hidden", "true");
+      media.append(
+        createPreviewLayer(template.templateDataUrl, "fish-card-template"),
+      );
+      if (draft.previewDataUrl) {
+        media.append(
+          createPreviewLayer(draft.previewDataUrl, "fish-card-paint"),
+          createPreviewLayer(template.outlineDataUrl, "fish-card-outline"),
+        );
+      }
+      card.append(media);
+
+      if (isCurrent) {
+        const badge = document.createElement("span");
+        badge.className = "fish-card-badge";
+        badge.setAttribute("aria-hidden", "true");
+        badge.append(createCheckIcon());
+        card.append(badge);
+        currentCardButton = card;
+      }
+
+      card.addEventListener("click", () => {
+        void switchToTemplate(template.id);
+      });
+
+      focusables.push(card);
+      grid.append(card);
+    }
+
+    panel.append(bar, grid);
+    dialog.append(panel);
+
+    dialog.addEventListener("click", (event: MouseEvent) => {
+      if (event.target === dialog) {
+        closeChooser(mode === "modal");
+      }
+    });
+
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeChooser(true);
+        return;
+      }
+
+      if (mode === "modal" && event.key === "Tab" && focusables.length > 0) {
+        const activeEl = document.activeElement;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey) {
+          if (activeEl === first || !dialog.contains(activeEl)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (activeEl === last || !dialog.contains(activeEl)) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    const handleCanvasPointerDown = (): void => {
+      closeChooser(false);
+    };
+
+    activeDialog = dialog;
+    activeMode = mode;
+
+    if (mode === "modal") {
+      canvas.setEnabled(false);
+      app.inert = true;
+      app.setAttribute("aria-hidden", "true");
+      document.body.append(dialog);
+    } else {
+      canvasArea.append(dialog);
+      canvasSurface.addEventListener("pointerdown", handleCanvasPointerDown, {
+        capture: true,
+      });
+    }
+
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
+
+    cleanupListeners = () => {
+      window.removeEventListener("keydown", handleKeyDown, { capture: true });
+      canvasSurface.removeEventListener(
+        "pointerdown",
+        handleCanvasPointerDown,
+        { capture: true },
+      );
+    };
+
+    (currentCardButton ?? closeButton).focus();
+  };
+
+  button?.addEventListener("click", () => {
+    openChooser("modal");
+  });
+
+  // Load the remaining templates in the background after the first template is ready.
+  const remainingIds = allTemplateIds.slice(1);
+  if (remainingIds.length > 0) {
+    void Promise.allSettled(
+      remainingIds.map(async (id): Promise<LoadedTemplate> => {
+        const svgString = await loadTemplateSvg(themeName, id);
+        const parsed = parseTemplateSvg(svgString);
+        return {
+          id,
+          svgString,
+          templateDataUrl: parsed.templateDataUrl,
+          outlineDataUrl: parsed.outlineDataUrl,
+        };
+      }),
+    ).then((results) => {
+      for (let i = 0; i < results.length; i += 1) {
+        const result = results[i];
+        if (result.status === "fulfilled") {
+          templates.push(result.value);
+          getDraft(result.value.id);
+        } else {
+          console.warn(
+            `Could not load template "${remainingIds[i]}":`,
+            result.reason,
+          );
+        }
+      }
+
+      extraTemplatesSettled = true;
+      if (templates.length <= 1) {
+        button?.remove();
+        buttonRemoved = true;
+      } else {
+        syncButtonState();
+      }
+    });
+  }
+
+  return {
+    button,
+    getCurrentTemplateId: () => currentTemplateId,
+    getCurrentDrawingId: () => getDraft(currentTemplateId).drawingId,
+    resetSentFish: (templateId: string) => {
+      const draft = getDraft(templateId);
+      draft.drawingId = newId();
+      draft.paint = null;
+      draft.previewDataUrl = null;
+    },
+    openAfterSend: () => {
+      openChooser("after-send");
+    },
+    syncLocked: (locked: boolean) => {
+      if (locked && activeDialog) {
+        closeChooser(false);
+      }
+      syncButtonState();
+    },
+    loadTemplateById: async (templateId: string): Promise<void> => {
+      const existing = templates.find((item) => item.id === templateId);
+      const svgString =
+        existing?.svgString ?? (await loadTemplateSvg(themeName, templateId));
+      currentTemplateId = templateId;
+      const draft = getDraft(templateId);
+      draft.paint = null;
+      draft.previewDataUrl = null;
+      await canvas.setTemplate(svgString, null);
+      onAfterSwitch?.();
+    },
+  };
+}

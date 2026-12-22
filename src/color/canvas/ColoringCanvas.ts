@@ -12,6 +12,11 @@ import {
   diffPixelBuffers,
 } from "./history";
 import {
+  capturePaintSnapshot,
+  restorePaintSnapshot,
+  type PaintSnapshot,
+} from "./paintSnapshot";
+import {
   DEFAULT_BLEED_RADIUS,
   DEFAULT_SNAP_RADIUS,
   expandRegions,
@@ -22,6 +27,7 @@ import {
 } from "./regions";
 
 export { CANVAS_SIZE, clientToCanvasPoint, type Point, type RectLike };
+export type { PaintSnapshot };
 
 export type CanvasTool = "brush" | "fill" | "eraser";
 export type RgbaPixel = [number, number, number, number];
@@ -37,6 +43,7 @@ export interface ColoringCanvasOptions {
 export interface ParsedTemplateSvg {
   readonly silhouettePathData: string;
   readonly outlineDataUrl: string;
+  readonly templateDataUrl: string;
 }
 
 const DEFAULT_COLOR = "#ef4444";
@@ -102,8 +109,6 @@ export function parseTemplateSvg(svgString: string): ParsedTemplateSvg {
     );
   }
 
-  silhouette.remove();
-
   if (!svgRoot.getAttribute("xmlns")) {
     svgRoot.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   }
@@ -113,12 +118,19 @@ export function parseTemplateSvg(svgString: string): ParsedTemplateSvg {
     svgRoot.setAttribute("viewBox", `0 0 ${CANVAS_SIZE} ${CANVAS_SIZE}`);
   }
 
-  const serialized = new XMLSerializer().serializeToString(svgRoot);
-  const outlineDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(serialized)}`;
+  const serializer = new XMLSerializer();
+  const fullSerialized = serializer.serializeToString(svgRoot);
+  const templateDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(fullSerialized)}`;
+
+  silhouette.remove();
+
+  const outlineSerialized = serializer.serializeToString(svgRoot);
+  const outlineDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(outlineSerialized)}`;
 
   return {
     silhouettePathData,
     outlineDataUrl,
+    templateDataUrl,
   };
 }
 
@@ -175,16 +187,18 @@ export class ColoringCanvas {
   public readonly paperCanvas: HTMLCanvasElement;
   public readonly paintCanvas: HTMLCanvasElement;
   public readonly outlineCanvas: HTMLCanvasElement;
-  public readonly ready: Promise<void>;
 
   private readonly container: HTMLElement;
   private readonly paperCtx: CanvasRenderingContext2D;
   private readonly paintCtx: CanvasRenderingContext2D;
   private readonly outlineCtx: CanvasRenderingContext2D;
   private readonly snapshotCtx: CanvasRenderingContext2D;
-  private readonly silhouettePath: Path2D;
   private readonly history = new History<ImageData>();
   private readonly onChange?: () => void;
+
+  private silhouettePath: Path2D;
+  private readyPromise: Promise<void>;
+  private templateLoadSeq = 0;
 
   private color = DEFAULT_COLOR;
   private brushSize = DEFAULT_BRUSH_SIZE;
@@ -247,14 +261,7 @@ export class ColoringCanvas {
     this.paintCtx.save();
     this.paintCtx.clip(this.silhouettePath);
 
-    this.ready = loadImage(parsed.outlineDataUrl).then((img) => {
-      if (this.destroyed) {
-        return;
-      }
-      this.outlineCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-      this.outlineCtx.drawImage(img, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
-      this.buildRegions();
-    });
+    this.readyPromise = this.loadOutlineAndRegions(parsed.outlineDataUrl, 0);
 
     this.container.addEventListener("pointerdown", this.handlePointerDown);
     this.container.addEventListener("pointermove", this.handlePointerMove);
@@ -263,6 +270,91 @@ export class ColoringCanvas {
     window.addEventListener("pointermove", this.handlePointerMove);
     window.addEventListener("pointerup", this.handlePointerUp);
     window.addEventListener("pointercancel", this.handlePointerCancel);
+  }
+
+  public get ready(): Promise<void> {
+    return this.readyPromise;
+  }
+
+  public setTemplate(
+    svgString: string,
+    snapshot: PaintSnapshot | null = null,
+  ): Promise<void> {
+    const parsed = parseTemplateSvg(svgString);
+    if (this.destroyed) {
+      return Promise.resolve();
+    }
+
+    this.releaseActivePointer();
+    this.templateLoadSeq += 1;
+    const loadSeq = this.templateLoadSeq;
+
+    this.silhouettePath = new Path2D(parsed.silhouettePathData);
+    this.paperCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    this.paperCtx.fillStyle = "#ffffff";
+    this.paperCtx.fill(this.silhouettePath);
+
+    this.paintCtx.restore();
+    this.paintCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    this.paintCtx.save();
+    this.paintCtx.clip(this.silhouettePath);
+
+    if (snapshot) {
+      const pixels = restorePaintSnapshot(snapshot);
+      const imageData = this.paintCtx.createImageData(
+        snapshot.rect.width,
+        snapshot.rect.height,
+      );
+      imageData.data.set(pixels);
+      this.paintCtx.putImageData(imageData, snapshot.rect.x, snapshot.rect.y);
+      this.paintedPixelCount = snapshot.paintedPixelCount;
+    } else {
+      this.paintedPixelCount = 0;
+    }
+
+    this.strokePaintedInSession = false;
+    this.history.clear();
+    this.regionMap = null;
+    this.expandedRegions = null;
+    this.outlineCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    this.onChange?.();
+
+    this.readyPromise = this.loadOutlineAndRegions(
+      parsed.outlineDataUrl,
+      loadSeq,
+    );
+    return this.readyPromise;
+  }
+
+  public exportPaintSnapshot(): PaintSnapshot | null {
+    if (this.destroyed || this.isEmpty()) {
+      return null;
+    }
+    const { data } = this.paintCtx.getImageData(
+      0,
+      0,
+      CANVAS_SIZE,
+      CANVAS_SIZE,
+    );
+    return capturePaintSnapshot(data, CANVAS_SIZE, CANVAS_SIZE);
+  }
+
+  public exportPaintPreviewDataUrl(size: number = 256): string | null {
+    if (this.destroyed || this.isEmpty()) {
+      return null;
+    }
+    const previewSize = Math.max(1, Math.floor(size));
+    const previewCanvas = document.createElement("canvas");
+    previewCanvas.width = previewSize;
+    previewCanvas.height = previewSize;
+    const ctx = previewCanvas.getContext("2d");
+    if (!ctx) {
+      return null;
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(this.paintCanvas, 0, 0, previewSize, previewSize);
+    return previewCanvas.toDataURL("image/png");
   }
 
   public setColor(hex: string): void {
@@ -620,6 +712,20 @@ export class ColoringCanvas {
     window.removeEventListener("pointermove", this.handlePointerMove);
     window.removeEventListener("pointerup", this.handlePointerUp);
     window.removeEventListener("pointercancel", this.handlePointerCancel);
+  }
+
+  private loadOutlineAndRegions(
+    outlineDataUrl: string,
+    loadSeq: number,
+  ): Promise<void> {
+    return loadImage(outlineDataUrl).then((img) => {
+      if (this.destroyed || loadSeq !== this.templateLoadSeq) {
+        return;
+      }
+      this.outlineCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      this.outlineCtx.drawImage(img, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      this.buildRegions();
+    });
   }
 
   private buildRegions(): void {

@@ -6,6 +6,7 @@ import { loadTheme } from "../shared/theme";
 import { getTransport } from "../shared/transport";
 import type { ThemeManifest } from "../shared/types";
 import { ColoringCanvas } from "./canvas/ColoringCanvas";
+import { createFishChooser } from "./fishChooser";
 import { createSendFlow, type SendFlow } from "./sendFlow";
 import { loadTemplateSvg } from "./template";
 import { buildToolbar, type BuiltToolbar } from "./toolbar";
@@ -37,36 +38,32 @@ function installTouchGuards(): void {
 }
 
 function initHeader(app: HTMLElement, headingText: string): HTMLElement {
-  let header = app.querySelector<HTMLElement>(".color-header");
-  if (!header) {
-    header = document.createElement("header");
-    header.className = "color-header";
-    app.prepend(header);
-  }
+  const header =
+    app.querySelector<HTMLElement>(".color-header") ??
+    document.createElement("header");
+  header.className = "color-header";
+  if (header.parentElement !== app) app.prepend(header);
+
   const heading = document.querySelector("h1") ?? document.createElement("h1");
   heading.textContent = headingText;
   if (heading.parentElement !== header) header.prepend(heading);
 
-  let themeTitle = document.querySelector<HTMLElement>(
-    '[data-testid="theme-title"]',
-  );
-  if (!themeTitle) {
-    themeTitle = document.createElement("p");
-    themeTitle.dataset.testid = "theme-title";
-  }
+  const themeTitle =
+    document.querySelector<HTMLElement>('[data-testid="theme-title"]') ??
+    document.createElement("p");
+  themeTitle.dataset.testid = "theme-title";
   if (themeTitle.parentElement !== header) header.append(themeTitle);
   return themeTitle;
 }
 
 function showStatus(app: HTMLElement, testId: string, text: string): void {
-  let el = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
-  if (!el) {
-    el = document.createElement("p");
-    el.dataset.testid = testId;
-    app.append(el);
-  }
+  const el =
+    document.querySelector<HTMLElement>(`[data-testid="${testId}"]`) ??
+    document.createElement("p");
+  el.dataset.testid = testId;
   el.className = "status-message";
   el.textContent = text;
+  if (!el.parentElement) app.append(el);
 }
 
 async function initColorPage(
@@ -85,22 +82,23 @@ async function initColorPage(
   }
 
   if (sessionId === null) return;
-  const templateId = theme.templates[0];
-  if (!templateId) {
+  const firstTemplateId = theme.templates[0];
+  if (!firstTemplateId) {
     showStatus(app, "template-error", TEMPLATE_ERROR_TEXT);
     return;
   }
 
   try {
-    const svgString = await loadTemplateSvg(theme.name, templateId);
+    const svgString = await loadTemplateSvg(theme.name, firstTemplateId);
     const canvasSurface = box("canvas-surface");
     let sendFlow: SendFlow | null = null;
     let toolbar: BuiltToolbar | null = null;
+    const syncUi = (): void => {
+      sendFlow?.syncCanvasState();
+      toolbar?.syncState(sendFlow?.isLocked() ?? false);
+    };
     const canvas = new ColoringCanvas(svgString, canvasSurface, {
-      onChange: () => {
-        sendFlow?.syncCanvasState();
-        toolbar?.syncState(sendFlow?.isLocked() ?? false);
-      },
+      onChange: syncUi,
     });
     toolbar = buildToolbar(canvas, {
       canAct: () => {
@@ -115,31 +113,53 @@ async function initColorPage(
     const workspace = document.createElement("section");
     workspace.className = "color-workspace";
     workspace.setAttribute("aria-label", "Coloring workspace");
+
+    const canvasArea = box(
+      "canvas-area",
+      box("canvas-slot", box("canvas-frame", canvasSurface)),
+    );
+    const fishChooser = createFishChooser({
+      app,
+      canvasArea,
+      canvasSurface,
+      canvas,
+      themeName: theme.name,
+      initialTemplateId: firstTemplateId,
+      initialSvgString: svgString,
+      allTemplateIds: theme.templates,
+      isLocked: () => sendFlow?.isLocked() ?? false,
+      onBeforeSwitch: () => sendFlow?.clearError(),
+      onAfterSwitch: syncUi,
+    });
+    if (fishChooser.button) canvasArea.prepend(fishChooser.button);
+
     sendFlow = createSendFlow({
       canvas,
       sessionId,
-      templateId,
+      getFishInfo: () => ({
+        templateId: fishChooser.getCurrentTemplateId(),
+        drawingId: fishChooser.getCurrentDrawingId(),
+      }),
       workspace,
-      onLockChange: (locked) => toolbar?.syncState(locked),
+      onLockChange: (locked) => {
+        toolbar?.syncState(locked);
+        fishChooser.syncLocked(locked);
+      },
+      onColorAnother: (sentId) => {
+        fishChooser.resetSentFish(sentId);
+        fishChooser.openAfterSend();
+      },
     });
 
     workspace.append(
-      box("canvas-slot", box("canvas-frame", canvasSurface)),
+      canvasArea,
       box("controls-panel", toolbar.panel, sendFlow.sendPanel),
     );
     app.append(workspace);
 
-    let activeCanvas = canvas;
     registerTestHooks({
-      canvas: activeCanvas,
-      loadTemplate: async (nextTemplateId: string): Promise<void> => {
-        const nextSvg = await loadTemplateSvg(theme.name, nextTemplateId);
-        activeCanvas.destroy();
-        const nextCanvas = new ColoringCanvas(nextSvg, canvasSurface);
-        await nextCanvas.ready;
-        activeCanvas = nextCanvas;
-        registerTestHooks({ canvas: nextCanvas });
-      },
+      canvas,
+      loadTemplate: (nextId: string) => fishChooser.loadTemplateById(nextId),
     });
   } catch {
     showStatus(app, "template-error", TEMPLATE_ERROR_TEXT);
