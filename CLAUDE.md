@@ -13,17 +13,19 @@ An interactive art-and-science-museum-style experience for kids at home.
 
 ```
 iPad /color?s=<id> ──POST png──▶ Vercel /api/drawings ──upload──▶ Supabase Storage tanks/<id>/<uuid>.png
-                                       └──broadcast {id,url,…}──▶ Supabase Realtime channel tank:<id>
-Display /display ◀── live message ── Realtime;  on load / reconnect: GET /api/drawings?s=<id>
+                                       └──broadcast {id}────────▶ Supabase Realtime channel tank:<id>
+Display /display ◀── "look now" ── Realtime;  then, on load and on a timer: GET /api/drawings?s=<id>
 ```
 
 - **Flow:** display shows a QR code → iPad scans it, child colors → PNG is POSTed →
-  stored → display gets a small message, downloads the PNG, and the fish swims in.
+  stored → display gets a small message, asks the API for the list, downloads the PNG, and the fish swims in.
 - **Language / build:** TypeScript, Vite multi-page app (`/color`, `/display`).
 - **Hosting:** Vercel — static pages + theme files, plus API routes:
   `POST /api/drawings` (validate, store, broadcast), `GET /api/drawings` (list a tank),
   a daily cron that deletes tanks older than 24–48 h.
-- **Supabase:** Storage (PNGs) + Realtime **Broadcast** (notices). **No database tables.**
+- **Supabase:** Storage (PNGs, **private bucket**, 24 h signed URLs) + Realtime **Broadcast** (notices). **No database tables.**
+  Broadcast messages carry only an id and are never trusted: anyone with the public key can send one.
+  The display also polls, so a lost message only delays a fish.
   Service key lives only in Vercel env vars, never in the browser.
 - **Sessions:** display makes a random UUID, keeps it in localStorage, puts it in the QR.
   "New tank" starts a fresh one. The UUID is the only access control (unguessable link).

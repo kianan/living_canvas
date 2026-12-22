@@ -30,14 +30,20 @@ Goal: in two browser tabs, color a fish, submit, and see it move on the display.
 
 **Phase 1 demo:** open `/display` and `/color?s=<id>` side by side, color, submit, watch it swim.
 
-## Phase 2 — Cloud (Vercel + Supabase)  *(outline)*
-- 🧑 Create Supabase project + `tanks` bucket; Vercel project; env vars.
-- `POST /api/drawings`: check UUID, PNG signature, ≤2 MB; upload; broadcast via Realtime REST.
-- `GET /api/drawings?s=`: list a tank.
-- `SupabaseTransport` for the display: initial load, live messages, re-sync after reconnect, dedupe.
-- Color page uses POST: sending / success / error + retry states.
-- Daily cleanup cron (+ "new tank" deletes the old folder).
-- 🧑 Real-device check: iPad + projector over home Wi-Fi.
+## Phase 2 — Cloud (Vercel + Supabase)
+Goal: color on the iPad, see it on the projector, from anywhere, through one permanent link.
+
+| Ticket | Title | Depends |
+|---|---|---|
+| P2-00 🧑 | Accounts and settings (Supabase, Vercel) | — |
+| P2-01 🤖 | Drawings API: rules and logic, no cloud yet | P1-06 |
+| P2-02 🤖 | Supabase storage, messages, Vercel entry points | P2-01 |
+| P2-03 🤖 | Daily cleanup (48 hours) | P2-02 |
+| P2-04 🤖 | Cloud transport in the browser, tested with a pretend server | P2-01 |
+| P2-05 🤖 | Live messages: the fish appears right away | P2-04 |
+| P2-06 🤖🧑 | Go live and check for real | all |
+
+**Phase 2 demo:** projector shows the QR code, iPad scans it, fish swims in within seconds.
 
 ## Phase 3 — Coloring for kids  *(outline)*
 Fill bucket, undo/redo, big kid palette, template picker, optional name, "your fish is
