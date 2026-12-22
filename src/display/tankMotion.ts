@@ -1,9 +1,22 @@
+import { stepWavePhase } from "./bodyWave";
+import {
+  createMotionState,
+  getMotionModule,
+  stepMotionState,
+  type AnyMotionState,
+  type MotionArea,
+  type MotionKind,
+  type MotionPose,
+} from "./motions";
+import { swimStateFromTurningSwimmer } from "./motions/swim";
+import type { MotionSteering } from "./motions/types";
 import type { ScreenRect } from "./stagecraft";
 import type { SwimBounds, SwimHeading } from "./swimmer";
 import {
   computeTurn,
   createTurningSwimmer,
   stepTurningSwimmer,
+  turnSpeedFactor,
   type TurningSwimmerState,
 } from "./turn";
 
@@ -57,6 +70,9 @@ export interface TankAnimalState {
   readonly depthPhase: number;
   /** Cooldown in seconds before the animal can voluntarily initiate a steering turn. */
   readonly steerTurnCooldown: number;
+  readonly motionKind: MotionKind;
+  readonly motionState: AnyMotionState;
+  readonly pose: MotionPose;
 }
 
 export interface CreateTankAnimalParams {
@@ -70,6 +86,7 @@ export interface CreateTankAnimalParams {
   readonly maxBobAmplitude: number;
   readonly minBobFrequency: number;
   readonly maxBobFrequency: number;
+  readonly motion?: MotionKind;
   readonly existingAnimals?: readonly TankAnimalState[];
   readonly overrides?: {
     readonly x?: number;
@@ -111,6 +128,25 @@ function rectsOverlap(a: Readonly<ScreenRect>, b: Readonly<ScreenRect>): boolean
   );
 }
 
+function swimmerSummaryFromPose(
+  pose: Readonly<MotionPose>,
+  speed: number,
+): TurningSwimmerState {
+  return {
+    x: pose.x,
+    y: pose.y,
+    z: pose.z,
+    baseY: pose.y,
+    heading: pose.heading,
+    speed,
+    bobAmplitude: 0,
+    bobFrequency: 0,
+    phase: pose.bodyWave.phase,
+    turnProgress: 1,
+    turn: pose.turn,
+  };
+}
+
 /**
  * Computes swim bounds at depth `z`, keeping animals inside the viewport and off the floor.
  */
@@ -142,6 +178,51 @@ export function getTankBoundsAtDepth(
     maxX: normalizeZero(maxX),
     minY: normalizeZero(bottomY),
     maxY: normalizeZero(topY),
+  };
+}
+
+/**
+ * Computes the full `MotionArea` (water column + sandy floor band) at depth `z`.
+ */
+export function getTankMotionAreaAtDepth(
+  env: Readonly<TankEnvironment>,
+  z: number,
+  width: number,
+  height: number,
+): MotionArea {
+  const bounds = getTankBoundsAtDepth(env, z, width, height);
+  const distance = Math.max(0.1, env.cameraZ - z);
+  const halfVisibleHeight =
+    distance * Math.tan((env.cameraFovDeg * Math.PI) / 360);
+
+  const floorFrac = clamp(env.floorFraction, 0, 0.4);
+  const floorTopY = -halfVisibleHeight + 2 * halfVisibleHeight * floorFrac;
+  const sandSurfaceFrac = floorFrac > 0 ? floorFrac * 0.55 : 0;
+  const floorFeetY =
+    floorFrac > 0
+      ? -halfVisibleHeight + 2 * halfVisibleHeight * sandSurfaceFrac
+      : -halfVisibleHeight + env.viewportMargin;
+
+  const minCenterY = -halfVisibleHeight + height / 2 + env.viewportMargin * 0.25;
+  const floorY = Math.min(
+    bounds.maxY,
+    Math.max(minCenterY, floorFeetY + height / 2),
+  );
+  const maxHop = Math.min(
+    0.14,
+    Math.max(0.04, (floorTopY - floorFeetY) * 0.5),
+  );
+  const floorMaxY = Math.min(bounds.maxY, floorY + maxHop);
+
+  return {
+    minX: bounds.minX,
+    maxX: bounds.maxX,
+    minY: bounds.minY,
+    maxY: bounds.maxY,
+    minZ: env.minDepthZ,
+    maxZ: env.maxDepthZ,
+    floorY: normalizeZero(floorY),
+    floorMaxY: normalizeZero(Math.max(floorY, floorMaxY)),
   };
 }
 
@@ -212,6 +293,7 @@ export function createTankAnimal(
   random: () => number = Math.random,
 ): TankAnimalState {
   const { env, width, height, overrides } = params;
+  const motionKind: MotionKind = params.motion ?? "swim";
   const hasExplicitPosition =
     overrides?.x !== undefined ||
     overrides?.y !== undefined ||
@@ -220,37 +302,134 @@ export function createTankAnimal(
   const candidateCount =
     hasExplicitPosition || !params.existingAnimals?.length ? 1 : 4;
   const existing = params.existingAnimals ?? [];
+  const depthSpan = Math.max(0.1, env.maxDepthZ - env.minDepthZ);
 
-  let bestSwimmer: TurningSwimmerState | null = null;
+  if (motionKind === "swim") {
+    let bestSwimmer: TurningSwimmerState | null = null;
+    let bestScore = -Infinity;
+
+    for (let c = 0; c < candidateCount; c += 1) {
+      const candidate = createTurningSwimmer(
+        {
+          minDepthZ: env.minDepthZ,
+          maxDepthZ: env.maxDepthZ,
+          minSpeed: params.minSpeed,
+          maxSpeed: params.maxSpeed,
+          minBobAmplitude: params.minBobAmplitude,
+          maxBobAmplitude: params.maxBobAmplitude,
+          minBobFrequency: params.minBobFrequency,
+          maxBobFrequency: params.maxBobFrequency,
+          getBoundsAtDepth: (z) => getTankBoundsAtDepth(env, z, width, height),
+          overrides,
+        },
+        random,
+      );
+
+      if (candidateCount === 1) {
+        bestSwimmer = candidate;
+        break;
+      }
+
+      let minDistSq = Infinity;
+      for (const other of existing) {
+        const dx = (candidate.x - other.swimmer.x) * 0.7;
+        const dy = candidate.y - other.swimmer.y;
+        const dz = (candidate.z - other.swimmer.z) * 0.8;
+        const distSq = dx * dx + dy * dy + dz * dz;
+        if (distSq < minDistSq) {
+          minDistSq = distSq;
+        }
+      }
+
+      const qrPenalty = isAnimalInFrontQrArea(
+        env,
+        {
+          x: candidate.x,
+          y: candidate.y,
+          z: candidate.z,
+          width,
+          height,
+        },
+        QR_STEER_FRONT_Z,
+      )
+        ? -100
+        : 0;
+      const score = Math.sqrt(minDistSq) + qrPenalty;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestSwimmer = candidate;
+      }
+    }
+
+    const swimmer =
+      bestSwimmer ??
+      createTurningSwimmer(
+        {
+          minDepthZ: env.minDepthZ,
+          maxDepthZ: env.maxDepthZ,
+          minSpeed: params.minSpeed,
+          maxSpeed: params.maxSpeed,
+          minBobAmplitude: params.minBobAmplitude,
+          maxBobAmplitude: params.maxBobAmplitude,
+          minBobFrequency: params.minBobFrequency,
+          maxBobFrequency: params.maxBobFrequency,
+          getBoundsAtDepth: (z) => getTankBoundsAtDepth(env, z, width, height),
+          overrides,
+        },
+        random,
+      );
+
+    const swimState = swimStateFromTurningSwimmer(
+      swimmer,
+      0,
+      env.reducedMotion === true,
+    );
+
+    return {
+      id: params.id,
+      swimmer,
+      width,
+      height,
+      depthHomeZ: swimmer.z,
+      depthAmp: randomBetween(depthSpan * 0.14, depthSpan * 0.28, random),
+      depthFreq: randomBetween(0.16, 0.34, random),
+      depthPhase: randomBetween(0, TWO_PI, random),
+      steerTurnCooldown: randomBetween(0.2, 1.5, random),
+      motionKind: "swim",
+      motionState: swimState,
+      pose: swimState.pose,
+    };
+  }
+
+  let bestMotion: AnyMotionState | null = null;
   let bestScore = -Infinity;
 
   for (let c = 0; c < candidateCount; c += 1) {
-    const candidate = createTurningSwimmer(
+    const z =
+      overrides?.z !== undefined && Number.isFinite(overrides.z)
+        ? clamp(overrides.z, env.minDepthZ, env.maxDepthZ)
+        : randomBetween(env.minDepthZ, env.maxDepthZ, random);
+    const area = getTankMotionAreaAtDepth(env, z, width, height);
+    const candidate = createMotionState(
+      motionKind,
       {
-        minDepthZ: env.minDepthZ,
-        maxDepthZ: env.maxDepthZ,
-        minSpeed: params.minSpeed,
-        maxSpeed: params.maxSpeed,
-        minBobAmplitude: params.minBobAmplitude,
-        maxBobAmplitude: params.maxBobAmplitude,
-        minBobFrequency: params.minBobFrequency,
-        maxBobFrequency: params.maxBobFrequency,
-        getBoundsAtDepth: (z) => getTankBoundsAtDepth(env, z, width, height),
-        overrides,
+        area,
+        overrides: { ...overrides, z },
       },
       random,
     );
 
     if (candidateCount === 1) {
-      bestSwimmer = candidate;
+      bestMotion = candidate;
       break;
     }
 
     let minDistSq = Infinity;
     for (const other of existing) {
-      const dx = (candidate.x - other.swimmer.x) * 0.7;
-      const dy = candidate.y - other.swimmer.y;
-      const dz = (candidate.z - other.swimmer.z) * 0.8;
+      const dx = (candidate.pose.x - other.pose.x) * 0.7;
+      const dy = candidate.pose.y - other.pose.y;
+      const dz = (candidate.pose.z - other.pose.z) * 0.8;
       const distSq = dx * dx + dy * dy + dz * dz;
       if (distSq < minDistSq) {
         minDistSq = distSq;
@@ -260,9 +439,9 @@ export function createTankAnimal(
     const qrPenalty = isAnimalInFrontQrArea(
       env,
       {
-        x: candidate.x,
-        y: candidate.y,
-        z: candidate.z,
+        x: candidate.pose.x,
+        y: candidate.pose.y,
+        z: candidate.pose.z,
         width,
         height,
       },
@@ -274,39 +453,40 @@ export function createTankAnimal(
 
     if (score > bestScore) {
       bestScore = score;
-      bestSwimmer = candidate;
+      bestMotion = candidate;
     }
   }
 
-  const swimmer =
-    bestSwimmer ??
-    createTurningSwimmer(
+  const chosen =
+    bestMotion ??
+    createMotionState(
+      motionKind,
       {
-        minDepthZ: env.minDepthZ,
-        maxDepthZ: env.maxDepthZ,
-        minSpeed: params.minSpeed,
-        maxSpeed: params.maxSpeed,
-        minBobAmplitude: params.minBobAmplitude,
-        maxBobAmplitude: params.maxBobAmplitude,
-        minBobFrequency: params.minBobFrequency,
-        maxBobFrequency: params.maxBobFrequency,
-        getBoundsAtDepth: (z) => getTankBoundsAtDepth(env, z, width, height),
+        area: getTankMotionAreaAtDepth(env, env.minDepthZ, width, height),
         overrides,
       },
       random,
     );
 
-  const depthSpan = Math.max(0.1, env.maxDepthZ - env.minDepthZ);
+  const summarySpeed =
+    overrides?.speed === 0 ? 0 : getMotionModule(motionKind).maxSpeed * 0.5;
+  const isFloor = getMotionModule(motionKind).staysOnFloor;
+
   return {
     id: params.id,
-    swimmer,
+    swimmer: swimmerSummaryFromPose(chosen.pose, summarySpeed),
     width,
     height,
-    depthHomeZ: swimmer.z,
-    depthAmp: randomBetween(depthSpan * 0.14, depthSpan * 0.28, random),
+    depthHomeZ: chosen.pose.z,
+    depthAmp: isFloor
+      ? randomBetween(depthSpan * 0.06, depthSpan * 0.14, random)
+      : randomBetween(depthSpan * 0.14, depthSpan * 0.28, random),
     depthFreq: randomBetween(0.16, 0.34, random),
     depthPhase: randomBetween(0, TWO_PI, random),
     steerTurnCooldown: randomBetween(0.2, 1.5, random),
+    motionKind,
+    motionState: chosen,
+    pose: chosen.pose,
   };
 }
 
@@ -407,15 +587,199 @@ function stepTankSubstep(
       }
     }
 
-    const isFrozen = a.swimmer.speed <= 0 && a.swimmer.bobAmplitude <= 0;
+    if (a.motionKind === "swim") {
+      const isFrozen = a.swimmer.speed <= 0 && a.swimmer.bobAmplitude <= 0;
 
-    // 1. Gentle depth drift toward this animal's drifting target z + soft separation.
+      // 1. Gentle depth drift toward this animal's drifting target z + soft separation.
+      const nextDepthPhase =
+        reduced || isFrozen
+          ? a.depthPhase
+          : wrapTwoPi(a.depthPhase + a.depthFreq * subDt);
+      let nextDepthHomeZ = a.depthHomeZ;
+      let nextZ = a.swimmer.z;
+
+      if (!reduced && !isFrozen) {
+        const targetZ = clamp(
+          nextDepthHomeZ + Math.sin(nextDepthPhase) * a.depthAmp,
+          env.minDepthZ,
+          env.maxDepthZ,
+        );
+        const relax = 1 - Math.exp(-subDt / 2.2);
+        nextZ += (targetZ - nextZ) * relax + clamp(sepZ, -1, 1) * 0.42 * subDt;
+      }
+
+      // 2. Horizontal spreading across the tank thirds.
+      let speedMult = reduced ? TANK_REDUCED_MOTION_SPEED_SCALE : 1;
+      let nextHeading: SwimHeading = a.swimmer.heading;
+      let nextTurnProgress = a.swimmer.turnProgress;
+      let nextCooldown = Math.max(0, a.steerTurnCooldown - subDt);
+
+      if (count >= 3) {
+        const myShare = shares[myThird];
+        const crowdDir: SwimHeading = leastCenterU >= u ? 1 : -1;
+        const overcrowd = Math.max(0, myShare - 0.36);
+        const horizPressure =
+          crowdDir * overcrowd * 2.4 + clamp(sepU, -1, 1) * 0.28;
+        const aligned = horizPressure * nextHeading;
+        const spreadFactor = clamp(1 + aligned * 0.45, 0.72, 1.5);
+        speedMult *= spreadFactor;
+
+        if (
+          !reduced &&
+          myShare > 0.46 &&
+          nextHeading !== crowdDir &&
+          nextTurnProgress >= 0.999 &&
+          nextCooldown <= 0
+        ) {
+          nextHeading = crowdDir;
+          nextTurnProgress = 0;
+          nextCooldown = 2.4 + (i % 5) * 0.32;
+        }
+      }
+
+      // 3. Gentle vertical spreading while staying inside floor-cleared bounds.
+      let nextBaseY = a.swimmer.baseY;
+      if (!reduced && !isFrozen) {
+        nextBaseY += clamp(sepV, -1, 1) * 0.5 * subDt;
+      }
+
+      // 4. Steer away from the QR card when near the front.
+      if (!isFrozen && paddedQr && nextZ >= QR_STEER_FRONT_Z) {
+        const boxNow = projectAnimalScreenBox(
+          env,
+          a.swimmer.x,
+          a.swimmer.y,
+          nextZ,
+          a.width,
+          a.height,
+        );
+        const inQrNow = rectsOverlap(boxNow, paddedQr);
+
+        const lookAheadX =
+          a.swimmer.x + nextHeading * a.swimmer.speed * speedMult * 0.85;
+        const boxAhead = projectAnimalScreenBox(
+          env,
+          lookAheadX,
+          a.swimmer.y,
+          nextZ,
+          a.width,
+          a.height,
+        );
+        const approachingQr =
+          !inQrNow && nextHeading === 1 && rectsOverlap(boxAhead, paddedQr);
+
+        const distance = Math.max(0.1, env.cameraZ - nextZ);
+        const pxPerUnit = vh / (2 * distance * tanHalfFov);
+        const qrWorldTop = (vh / 2 - paddedQr.top) / pxPerUnit;
+        const safeAboveY = Math.min(
+          bounds.maxY,
+          qrWorldTop + a.height * 0.55,
+        );
+
+        if (inQrNow) {
+          const retreatRate = reduced ? 2.8 : 4.6;
+          nextZ -= retreatRate * subDt;
+          nextDepthHomeZ = Math.min(nextDepthHomeZ, QR_STEER_FRONT_Z - 1.0);
+
+          if (nextBaseY < safeAboveY) {
+            nextBaseY = Math.min(
+              safeAboveY,
+              nextBaseY + (reduced ? 1.4 : 2.8) * subDt,
+            );
+          }
+
+          if (
+            !reduced &&
+            nextHeading === 1 &&
+            nextTurnProgress >= 0.999 &&
+            nextCooldown <= 0
+          ) {
+            nextHeading = -1;
+            nextTurnProgress = 0;
+            nextCooldown = 1.6;
+          }
+
+          if (!reduced && nextHeading === -1) {
+            speedMult = Math.max(speedMult, 1.3);
+          }
+        } else if (approachingQr && !reduced) {
+          nextZ -= 2.4 * subDt;
+          if (nextBaseY < safeAboveY) {
+            nextBaseY = Math.min(safeAboveY, nextBaseY + 1.8 * subDt);
+          }
+        }
+      }
+
+      nextZ = clamp(nextZ, env.minDepthZ, env.maxDepthZ);
+      nextDepthHomeZ = clamp(nextDepthHomeZ, env.minDepthZ, env.maxDepthZ);
+
+      const nextBounds = getTankBoundsAtDepth(env, nextZ, a.width, a.height);
+      const activeBobAmp = reduced ? 0 : a.swimmer.bobAmplitude;
+      const minBaseY = Math.min(
+        nextBounds.maxY,
+        nextBounds.minY + activeBobAmp,
+      );
+      const maxBaseY = Math.max(
+        minBaseY,
+        nextBounds.maxY - activeBobAmp,
+      );
+      nextBaseY = clamp(nextBaseY, minBaseY, maxBaseY);
+
+      const swimmerInput: TurningSwimmerState = {
+        ...a.swimmer,
+        z: nextZ,
+        baseY: nextBaseY,
+        heading: nextHeading,
+        turnProgress: nextTurnProgress,
+        turn: computeTurn(nextHeading, nextTurnProgress),
+        speed: a.swimmer.speed * speedMult,
+        bobAmplitude: activeBobAmp,
+      };
+
+      const stepped = stepTurningSwimmer(swimmerInput, subDt, nextBounds);
+      const restoredSwimmer: TurningSwimmerState = {
+        ...stepped,
+        z: nextZ,
+        speed: a.swimmer.speed,
+        bobAmplitude: a.swimmer.bobAmplitude,
+      };
+
+      const prevWavePhase =
+        a.motionState.kind === "swim" ? a.motionState.wavePhase : 0;
+      const nextWavePhase = reduced
+        ? prevWavePhase
+        : stepWavePhase(
+            prevWavePhase,
+            restoredSwimmer.speed * turnSpeedFactor(restoredSwimmer.turnProgress),
+            subDt,
+          );
+      const nextSwimMotion = swimStateFromTurningSwimmer(
+        restoredSwimmer,
+        nextWavePhase,
+        reduced,
+      );
+
+      nextAnimals[i] = {
+        ...a,
+        swimmer: restoredSwimmer,
+        depthHomeZ: nextDepthHomeZ,
+        depthPhase: nextDepthPhase,
+        steerTurnCooldown: nextCooldown,
+        motionKind: "swim",
+        motionState: nextSwimMotion,
+        pose: nextSwimMotion.pose,
+      };
+      continue;
+    }
+
+    // Non-swim motion kinds: pulse, jet, paddle, bob, walk.
+    const isFrozen = a.swimmer.speed <= 0;
     const nextDepthPhase =
       reduced || isFrozen
         ? a.depthPhase
         : wrapTwoPi(a.depthPhase + a.depthFreq * subDt);
     let nextDepthHomeZ = a.depthHomeZ;
-    let nextZ = a.swimmer.z;
+    let nextZ = a.pose.z;
 
     if (!reduced && !isFrozen) {
       const targetZ = clamp(
@@ -427,148 +791,95 @@ function stepTankSubstep(
       nextZ += (targetZ - nextZ) * relax + clamp(sepZ, -1, 1) * 0.42 * subDt;
     }
 
-    // 2. Horizontal spreading across the tank thirds.
-    let speedMult = reduced ? TANK_REDUCED_MOTION_SPEED_SCALE : 1;
-    let nextHeading: SwimHeading = a.swimmer.heading;
-    let nextTurnProgress = a.swimmer.turnProgress;
     let nextCooldown = Math.max(0, a.steerTurnCooldown - subDt);
+    let spreadX = 0;
+    let preferHeading: SwimHeading | undefined;
 
     if (count >= 3) {
       const myShare = shares[myThird];
       const crowdDir: SwimHeading = leastCenterU >= u ? 1 : -1;
       const overcrowd = Math.max(0, myShare - 0.36);
-      const horizPressure =
-        crowdDir * overcrowd * 2.4 + clamp(sepU, -1, 1) * 0.28;
-      const aligned = horizPressure * nextHeading;
-      const spreadFactor = clamp(1 + aligned * 0.45, 0.72, 1.5);
-      speedMult *= spreadFactor;
+      spreadX = clamp(
+        crowdDir * overcrowd * 2.4 + clamp(sepU, -1, 1) * 0.28,
+        -1,
+        1,
+      );
 
       if (
         !reduced &&
+        a.motionKind !== "paddle" &&
         myShare > 0.46 &&
-        nextHeading !== crowdDir &&
-        nextTurnProgress >= 0.999 &&
+        a.pose.heading !== crowdDir &&
         nextCooldown <= 0
       ) {
-        nextHeading = crowdDir;
-        nextTurnProgress = 0;
-        nextCooldown = 2.4 + (i % 5) * 0.32;
+        preferHeading = crowdDir;
+        nextCooldown = 2.6 + (i % 5) * 0.35;
       }
     }
 
-    // 3. Gentle vertical spreading while staying inside floor-cleared bounds.
-    let nextBaseY = a.swimmer.baseY;
-    if (!reduced && !isFrozen) {
-      nextBaseY += clamp(sepV, -1, 1) * 0.5 * subDt;
-    }
-
-    // 4. Steer away from the QR card when near the front.
+    let avoidQr = false;
     if (!isFrozen && paddedQr && nextZ >= QR_STEER_FRONT_Z) {
       const boxNow = projectAnimalScreenBox(
         env,
-        a.swimmer.x,
-        a.swimmer.y,
+        a.pose.x,
+        a.pose.y,
         nextZ,
         a.width,
         a.height,
       );
       const inQrNow = rectsOverlap(boxNow, paddedQr);
 
-      const lookAheadX =
-        a.swimmer.x + nextHeading * a.swimmer.speed * speedMult * 0.85;
+      const lookAheadX = a.pose.x + a.pose.heading * 1.2;
       const boxAhead = projectAnimalScreenBox(
         env,
         lookAheadX,
-        a.swimmer.y,
+        a.pose.y,
         nextZ,
         a.width,
         a.height,
       );
       const approachingQr =
-        !inQrNow && nextHeading === 1 && rectsOverlap(boxAhead, paddedQr);
-
-      const distance = Math.max(0.1, env.cameraZ - nextZ);
-      const pxPerUnit = vh / (2 * distance * tanHalfFov);
-      const qrWorldTop = (vh / 2 - paddedQr.top) / pxPerUnit;
-      const safeAboveY = Math.min(
-        bounds.maxY,
-        qrWorldTop + a.height * 0.55,
-      );
+        !inQrNow && a.pose.heading === 1 && rectsOverlap(boxAhead, paddedQr);
 
       if (inQrNow) {
+        avoidQr = true;
         const retreatRate = reduced ? 2.8 : 4.6;
         nextZ -= retreatRate * subDt;
         nextDepthHomeZ = Math.min(nextDepthHomeZ, QR_STEER_FRONT_Z - 1.0);
-
-        if (nextBaseY < safeAboveY) {
-          nextBaseY = Math.min(
-            safeAboveY,
-            nextBaseY + (reduced ? 1.4 : 2.8) * subDt,
-          );
-        }
-
-        if (
-          !reduced &&
-          nextHeading === 1 &&
-          nextTurnProgress >= 0.999 &&
-          nextCooldown <= 0
-        ) {
-          nextHeading = -1;
-          nextTurnProgress = 0;
-          nextCooldown = 1.6;
-        }
-
-        if (!reduced && nextHeading === -1) {
-          speedMult = Math.max(speedMult, 1.3);
-        }
+        preferHeading = -1;
       } else if (approachingQr && !reduced) {
         nextZ -= 2.4 * subDt;
-        if (nextBaseY < safeAboveY) {
-          nextBaseY = Math.min(safeAboveY, nextBaseY + 1.8 * subDt);
-        }
       }
     }
 
     nextZ = clamp(nextZ, env.minDepthZ, env.maxDepthZ);
     nextDepthHomeZ = clamp(nextDepthHomeZ, env.minDepthZ, env.maxDepthZ);
 
-    const nextBounds = getTankBoundsAtDepth(env, nextZ, a.width, a.height);
-    const activeBobAmp = reduced ? 0 : a.swimmer.bobAmplitude;
-    const minBaseY = Math.min(
-      nextBounds.maxY,
-      nextBounds.minY + activeBobAmp,
-    );
-    const maxBaseY = Math.max(
-      minBaseY,
-      nextBounds.maxY - activeBobAmp,
-    );
-    nextBaseY = clamp(nextBaseY, minBaseY, maxBaseY);
-
-    const swimmerInput: TurningSwimmerState = {
-      ...a.swimmer,
-      z: nextZ,
-      baseY: nextBaseY,
-      heading: nextHeading,
-      turnProgress: nextTurnProgress,
-      turn: computeTurn(nextHeading, nextTurnProgress),
-      speed: a.swimmer.speed * speedMult,
-      bobAmplitude: activeBobAmp,
+    const nextArea = getTankMotionAreaAtDepth(env, nextZ, a.width, a.height);
+    const steering: MotionSteering = {
+      spreadX,
+      spreadY: getMotionModule(a.motionKind).staysOnFloor
+        ? 0
+        : clamp(sepV, -1, 1),
+      preferHeading,
+      avoidQr,
+      nextZ,
     };
 
-    const stepped = stepTurningSwimmer(swimmerInput, subDt, nextBounds);
-    const restoredSwimmer: TurningSwimmerState = {
-      ...stepped,
-      z: nextZ,
-      speed: a.swimmer.speed,
-      bobAmplitude: a.swimmer.bobAmplitude,
-    };
+    const nextMotionState = stepMotionState(a.motionState, subDt, nextArea, {
+      reducedMotion: reduced,
+      steering,
+    });
 
     nextAnimals[i] = {
       ...a,
-      swimmer: restoredSwimmer,
+      swimmer: swimmerSummaryFromPose(nextMotionState.pose, a.swimmer.speed),
       depthHomeZ: nextDepthHomeZ,
       depthPhase: nextDepthPhase,
       steerTurnCooldown: nextCooldown,
+      motionKind: a.motionKind,
+      motionState: nextMotionState,
+      pose: nextMotionState.pose,
     };
   }
 

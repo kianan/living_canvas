@@ -35,11 +35,22 @@ export const themeManifestSchema = z.object({
 
 export type ThemeManifest = z.infer<typeof themeManifestSchema>;
 
+export const templateFacingSchema = z.enum([
+  "left",
+  "right",
+  "up",
+  "down",
+  "front",
+]);
+
+export type TemplateFacing = z.infer<typeof templateFacingSchema>;
+
 export const templateMetaSchema = z.object({
-  facing: z.enum(["left", "right", "up", "down"]),
+  facing: templateFacingSchema,
   swimAxis: z.enum(["x", "y"]),
   baseSize: z.number().positive(),
   bend: z.number().min(0).max(1),
+  motion: z.string().min(1).optional(),
 });
 
 export type TemplateMeta = z.infer<typeof templateMetaSchema>;

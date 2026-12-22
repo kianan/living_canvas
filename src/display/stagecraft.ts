@@ -941,6 +941,8 @@ export interface EvaluateStagePoseParams {
   readonly leaveStart: Readonly<StagePoseSnapshot> | null;
   readonly leaveTargetX: number;
   readonly exitRotationY: number;
+  /** True for floor-walking animals (crab): sinks to the floor on arrival and scuttles along it when leaving. */
+  readonly isFloorAnimal?: boolean;
 }
 
 /**
@@ -1038,9 +1040,12 @@ export function evaluateStagePose(
     const travelEase = u * (0.35 + 0.65 * u);
     const turnEase = smoothstep(clamp01(item.phaseElapsed / LEAVE_TURN_SECONDS));
     const scaleEase = smoothstep(clamp01(u * 2));
+    const leaveY = params.isFloorAnimal
+      ? start.y + 0.5 * (1 - Math.cos(item.phaseElapsed * 12.0)) * 0.08
+      : start.y + Math.sin(item.phaseElapsed * 3.0) * 0.14;
     return {
       x: lerp(start.x, leaveTargetX, travelEase),
-      y: start.y + Math.sin(item.phaseElapsed * 3.0) * 0.14,
+      y: leaveY,
       z: start.z,
       scaleMultiplier: lerp(start.scale, 1, scaleEase),
       rotationY: lerp(start.rotationY, exitRotationY, turnEase),
