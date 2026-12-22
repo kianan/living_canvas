@@ -7,6 +7,10 @@ export interface DisplayRendererInfo {
   readonly textures: number;
 }
 
+export type DisplayFishPhase = "arriving" | "showing" | "swimming" | "leaving";
+
+export type DisplayArrivalKind = "live" | "existing" | "instant";
+
 export interface DisplayFishPosition {
   readonly id: string;
   readonly x: number;
@@ -20,6 +24,7 @@ export interface DisplayFishPosition {
   readonly screenY: number;
   readonly screenWidth: number;
   readonly screenHeight: number;
+  readonly phase?: DisplayFishPhase;
 }
 
 export interface AddDrawingOptions {
@@ -29,6 +34,8 @@ export interface AddDrawingOptions {
   readonly heading?: 1 | -1;
   readonly speed?: number;
   readonly bobAmplitude?: number;
+  readonly arrival?: DisplayArrivalKind;
+  readonly fadeDelay?: number;
 }
 
 export interface DisplayTestHook {
