@@ -1,15 +1,25 @@
 import * as THREE from "three";
+import { loadTemplateMeta } from "../shared/templateMeta";
 import type {
+  AddDrawingOptions,
   DisplayFishPosition,
   DisplayTestHook,
 } from "../shared/testHooks";
-import type { Drawing, ThemeManifest } from "../shared/types";
+import type { Drawing, TemplateMeta, ThemeManifest } from "../shared/types";
 import {
-  stepSwimmer,
-  type SwimBounds,
-  type SwimHeading,
-  type SwimmerState,
-} from "./swimmer";
+  BODY_WAVE_SPATIAL_FREQ,
+  BODY_WAVE_Y_SCALE,
+  BODY_WAVE_Z_SCALE,
+  stepWavePhase,
+} from "./bodyWave";
+import type { SwimBounds, SwimHeading } from "./swimmer";
+import {
+  computeTurnAngle,
+  createTurningSwimmer,
+  stepTurningSwimmer,
+  turnSpeedFactor,
+  type TurningSwimmerState,
+} from "./turn";
 
 export const WEBGL_FALLBACK_MESSAGE = "This screen can't show the aquarium";
 
@@ -27,8 +37,9 @@ const MAX_DEPTH_Z = 2;
 const FOG_NEAR = 10;
 const FOG_FAR = 32;
 
-const BASE_FISH_HEIGHT = 1.6;
-const MAX_FISH_EXTENT = 2.6;
+// World-unit long side for a baseSize=1 fish (~16% of 16:9 viewport width at middle depth z=-2).
+const FISH_BASE_SIZE = 3.2;
+const PLANE_WIDTH_SEGMENTS = 24;
 const VIEWPORT_MARGIN = 0.15;
 
 const MIN_SPEED = 0.9;
@@ -38,46 +49,98 @@ const MAX_BOB_AMPLITUDE = 0.3;
 const MIN_BOB_FREQUENCY = 1.2;
 const MAX_BOB_FREQUENCY = 2.4;
 
+const REDUCED_MOTION_SPEED_SCALE = 0.35;
+const BODY_WAVE_PROGRAM_CACHE_KEY = "fish-body-wave-v1";
+
+interface BodyWaveUniforms {
+  readonly uWavePhase: { value: number };
+  readonly uBend: { value: number };
+  readonly uWidth: { value: number };
+  readonly uHeight: { value: number };
+  readonly uNoseDir: { value: number };
+}
+
 interface FishEntry {
   readonly id: string;
   readonly addedOrder: number;
   readonly width: number;
   readonly height: number;
+  readonly bend: number;
+  readonly noseDir: SwimHeading;
   readonly geometry: THREE.PlaneGeometry;
   readonly material: THREE.MeshBasicMaterial;
   readonly texture: THREE.Texture;
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  swimmer: SwimmerState;
-}
-
-function randomBetween(min: number, max: number): number {
-  if (max <= min) {
-    return min;
-  }
-  return min + Math.random() * (max - min);
+  readonly waveUniforms: BodyWaveUniforms;
+  wavePhase: number;
+  swimmer: TurningSwimmerState;
 }
 
 function computePlaneSize(
   naturalWidth: number,
   naturalHeight: number,
+  baseSize: number,
 ): { width: number; height: number } {
   const aspect =
     naturalWidth > 0 && naturalHeight > 0 ? naturalWidth / naturalHeight : 1;
-  let height = BASE_FISH_HEIGHT;
-  let width = height * aspect;
+  const safeBaseSize =
+    Number.isFinite(baseSize) && baseSize > 0 ? baseSize : 1;
+  const extent = FISH_BASE_SIZE * safeBaseSize;
 
-  if (width > MAX_FISH_EXTENT) {
-    const scale = MAX_FISH_EXTENT / width;
-    width *= scale;
-    height *= scale;
+  if (aspect >= 1) {
+    return { width: extent, height: extent / aspect };
   }
-  if (height > MAX_FISH_EXTENT) {
-    const scale = MAX_FISH_EXTENT / height;
-    width *= scale;
-    height *= scale;
-  }
+  return { width: extent * aspect, height: extent };
+}
 
-  return { width, height };
+function meshRotationY(
+  swimmer: Readonly<TurningSwimmerState>,
+  noseDir: SwimHeading,
+): number {
+  const effectiveHeading = (swimmer.heading * noseDir) as SwimHeading;
+  return computeTurnAngle(effectiveHeading, swimmer.turnProgress);
+}
+
+function createBodyWaveMaterial(
+  texture: THREE.Texture,
+  uniforms: BodyWaveUniforms,
+): THREE.MeshBasicMaterial {
+  const material = new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+
+  material.customProgramCacheKey = () => BODY_WAVE_PROGRAM_CACHE_KEY;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWavePhase = uniforms.uWavePhase;
+    shader.uniforms.uBend = uniforms.uBend;
+    shader.uniforms.uWidth = uniforms.uWidth;
+    shader.uniforms.uHeight = uniforms.uHeight;
+    shader.uniforms.uNoseDir = uniforms.uNoseDir;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+uniform float uWavePhase;
+uniform float uBend;
+uniform float uWidth;
+uniform float uHeight;
+uniform float uNoseDir;`,
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+float lcBodyS = clamp(0.5 - uNoseDir * (position.x / max(uWidth, 0.0001)), 0.0, 1.0);
+float lcWaveOffset = uBend * lcBodyS * lcBodyS * sin(uWavePhase - ${BODY_WAVE_SPATIAL_FREQ.toFixed(6)} * lcBodyS);
+transformed.z += lcWaveOffset * uWidth * ${BODY_WAVE_Z_SCALE.toFixed(6)};
+transformed.y += lcWaveOffset * uHeight * ${BODY_WAVE_Y_SCALE.toFixed(6)};`,
+      );
+  };
+
+  return material;
 }
 
 type TextureImageSource = HTMLImageElement | HTMLCanvasElement;
@@ -283,12 +346,16 @@ export class DisplayScene {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly backgroundTexture: THREE.CanvasTexture | null;
+  private readonly themeName: string;
+  private readonly knownTemplates: ReadonlySet<string>;
   private readonly maxOnScreen: number;
+  private readonly reducedMotionQuery: MediaQueryList | null;
 
   private readonly fishEntries: FishEntry[] = [];
   private readonly fishById = new Map<string, FishEntry>();
   private readonly loadingIds = new Set<string>();
 
+  private reducedMotion: boolean;
   private generation = 0;
   private nextAddedOrder = 0;
   private lastFrameTime: number | null = null;
@@ -296,7 +363,19 @@ export class DisplayScene {
   private disposed = false;
 
   constructor(container: HTMLElement, theme: ThemeManifest) {
+    this.themeName = theme.name;
+    this.knownTemplates = new Set(theme.templates);
     this.maxOnScreen = theme.maxOnScreen;
+
+    this.reducedMotionQuery =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    this.reducedMotion = this.reducedMotionQuery?.matches ?? false;
+    this.reducedMotionQuery?.addEventListener(
+      "change",
+      this.handleReducedMotionChange,
+    );
 
     const width = Math.max(1, window.innerWidth);
     const height = Math.max(1, window.innerHeight);
@@ -343,6 +422,7 @@ export class DisplayScene {
     );
     this.camera.position.set(0, 0, CAMERA_Z);
     this.camera.lookAt(0, 0, 0);
+    this.camera.updateMatrixWorld();
 
     container.prepend(this.renderer.domElement);
     window.addEventListener("resize", this.handleResize);
@@ -351,7 +431,10 @@ export class DisplayScene {
     this.rafId = window.requestAnimationFrame(this.tick);
   }
 
-  async addDrawing(drawing: Drawing): Promise<void> {
+  async addDrawing(
+    drawing: Drawing,
+    options?: AddDrawingOptions,
+  ): Promise<void> {
     if (
       this.disposed ||
       this.fishById.has(drawing.id) ||
@@ -365,8 +448,16 @@ export class DisplayScene {
     this.loadingIds.add(drawing.id);
 
     let image: LoadedImage;
+    let meta: TemplateMeta;
     try {
-      image = await loadImage(drawing.imageUrl);
+      [image, meta] = await Promise.all([
+        loadImage(drawing.imageUrl),
+        loadTemplateMeta(
+          this.themeName,
+          drawing.templateId,
+          this.knownTemplates,
+        ),
+      ]);
     } catch (error) {
       if (loadGeneration === this.generation) {
         this.loadingIds.delete(drawing.id);
@@ -390,65 +481,63 @@ export class DisplayScene {
       return;
     }
 
-    const { width, height } = computePlaneSize(image.width, image.height);
+    const { width, height } = computePlaneSize(
+      image.width,
+      image.height,
+      meta.baseSize,
+    );
+    const noseDir: SwimHeading = meta.facing === "left" ? -1 : 1;
     const texture: THREE.Texture = new THREE.Texture(image.source);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.needsUpdate = true;
 
-    const geometry = new THREE.PlaneGeometry(width, height);
-    const material = new THREE.MeshBasicMaterial({
-      map: texture,
-      transparent: true,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-
-    const mesh = new THREE.Mesh(geometry, material);
-    const z = randomBetween(MIN_DEPTH_Z, MAX_DEPTH_Z);
-    const bounds = this.getBoundsAtDepth(z, width, height);
-    const halfHeightSpan = Math.max(0, (bounds.maxY - bounds.minY) / 2);
-    const bobAmplitude = Math.min(
-      randomBetween(MIN_BOB_AMPLITUDE, MAX_BOB_AMPLITUDE),
-      halfHeightSpan * 0.35,
-    );
-    const baseYMin = bounds.minY + bobAmplitude;
-    const baseYMax = bounds.maxY - bobAmplitude;
-    const baseY =
-      baseYMin <= baseYMax
-        ? randomBetween(baseYMin, baseYMax)
-        : (bounds.minY + bounds.maxY) / 2;
-    const phase = randomBetween(0, Math.PI * 2);
-    const heading: SwimHeading = Math.random() < 0.5 ? 1 : -1;
-    const initialX = randomBetween(bounds.minX, bounds.maxX);
-    const initialY = Math.min(
-      bounds.maxY,
-      Math.max(bounds.minY, baseY + Math.sin(phase) * bobAmplitude),
-    );
-
-    const swimmer: SwimmerState = {
-      x: initialX,
-      y: initialY,
-      z,
-      baseY,
-      heading,
-      speed: randomBetween(MIN_SPEED, MAX_SPEED),
-      bobAmplitude,
-      bobFrequency: randomBetween(MIN_BOB_FREQUENCY, MAX_BOB_FREQUENCY),
-      phase,
+    const wavePhase = Math.random() * Math.PI * 2;
+    const waveUniforms: BodyWaveUniforms = {
+      uWavePhase: { value: wavePhase },
+      uBend: { value: this.reducedMotion ? 0 : meta.bend },
+      uWidth: { value: width },
+      uHeight: { value: height },
+      uNoseDir: { value: noseDir },
     };
 
+    const geometry = new THREE.PlaneGeometry(
+      width,
+      height,
+      PLANE_WIDTH_SEGMENTS,
+      1,
+    );
+    const material = createBodyWaveMaterial(texture, waveUniforms);
+    const mesh = new THREE.Mesh(geometry, material);
+
+    const swimmer = createTurningSwimmer({
+      minDepthZ: MIN_DEPTH_Z,
+      maxDepthZ: MAX_DEPTH_Z,
+      minSpeed: MIN_SPEED,
+      maxSpeed: MAX_SPEED,
+      minBobAmplitude: MIN_BOB_AMPLITUDE,
+      maxBobAmplitude: MAX_BOB_AMPLITUDE,
+      minBobFrequency: MIN_BOB_FREQUENCY,
+      maxBobFrequency: MAX_BOB_FREQUENCY,
+      getBoundsAtDepth: (z) => this.getBoundsAtDepth(z, width, height),
+      overrides: options,
+    });
+
     mesh.position.set(swimmer.x, swimmer.y, swimmer.z);
-    mesh.scale.x = swimmer.heading;
+    mesh.rotation.y = meshRotationY(swimmer, noseDir);
 
     const entry: FishEntry = {
       id: drawing.id,
       addedOrder,
       width,
       height,
+      bend: meta.bend,
+      noseDir,
       geometry,
       material,
       texture,
       mesh,
+      waveUniforms,
+      wavePhase,
       swimmer,
     };
 
@@ -477,17 +566,42 @@ export class DisplayScene {
   }
 
   positions(): DisplayFishPosition[] {
-    return this.fishEntries.map((entry) => ({
-      id: entry.id,
-      x: entry.swimmer.x,
-      y: entry.swimmer.y,
-      z: entry.swimmer.z,
-    }));
+    const viewWidth = Math.max(1, window.innerWidth);
+    const viewHeight = Math.max(1, window.innerHeight);
+    const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    this.camera.updateMatrixWorld();
+
+    const projected = new THREE.Vector3();
+    return this.fishEntries.map((entry) => {
+      projected
+        .set(entry.swimmer.x, entry.swimmer.y, entry.swimmer.z)
+        .project(this.camera);
+
+      const distance = Math.max(0.1, this.camera.position.z - entry.swimmer.z);
+      const visibleHeight = 2 * distance * tanHalfFov;
+      const pxPerUnit = viewHeight / visibleHeight;
+
+      return {
+        id: entry.id,
+        x: entry.swimmer.x,
+        y: entry.swimmer.y,
+        z: entry.swimmer.z,
+        turn: entry.swimmer.turn,
+        width: entry.width,
+        height: entry.height,
+        heading: entry.swimmer.heading,
+        screenX: (projected.x * 0.5 + 0.5) * viewWidth,
+        screenY: (-projected.y * 0.5 + 0.5) * viewHeight,
+        screenWidth: entry.width * pxPerUnit,
+        screenHeight: entry.height * pxPerUnit,
+      };
+    });
   }
 
   getTestHook(): DisplayTestHook {
     return {
-      addDrawing: (drawing: Drawing) => this.addDrawing(drawing),
+      addDrawing: (drawing: Drawing, options?: AddDrawingOptions) =>
+        this.addDrawing(drawing, options),
       clear: () => this.clear(),
       count: () => this.count(),
       ids: () => this.ids(),
@@ -505,6 +619,10 @@ export class DisplayScene {
       this.rafId = null;
     }
     window.removeEventListener("resize", this.handleResize);
+    this.reducedMotionQuery?.removeEventListener(
+      "change",
+      this.handleReducedMotionChange,
+    );
     this.clear();
     this.backgroundTexture?.dispose();
     this.renderer.dispose();
@@ -569,6 +687,15 @@ export class DisplayScene {
     };
   }
 
+  private readonly handleReducedMotionChange = (
+    event: MediaQueryListEvent,
+  ): void => {
+    this.reducedMotion = event.matches;
+    for (const entry of this.fishEntries) {
+      entry.waveUniforms.uBend.value = this.reducedMotion ? 0 : entry.bend;
+    }
+  };
+
   private readonly handleResize = (): void => {
     if (this.disposed) {
       return;
@@ -596,19 +723,38 @@ export class DisplayScene {
     const dt = Math.min(Math.max(rawDt, 0), MAX_DT_SECONDS);
 
     if (dt > 0) {
+      const stepDt = this.reducedMotion
+        ? dt * REDUCED_MOTION_SPEED_SCALE
+        : dt;
+
       for (const entry of this.fishEntries) {
         const bounds = this.getBoundsAtDepth(
           entry.swimmer.z,
           entry.width,
           entry.height,
         );
-        entry.swimmer = stepSwimmer(entry.swimmer, dt, bounds);
+        const swimmerInput = this.reducedMotion
+          ? { ...entry.swimmer, bobAmplitude: 0 }
+          : entry.swimmer;
+        const stepped = stepTurningSwimmer(swimmerInput, stepDt, bounds);
+        entry.swimmer = this.reducedMotion
+          ? { ...stepped, bobAmplitude: entry.swimmer.bobAmplitude }
+          : stepped;
+
+        const effectiveSpeed =
+          entry.swimmer.speed * turnSpeedFactor(entry.swimmer.turnProgress);
+        if (!this.reducedMotion) {
+          entry.wavePhase = stepWavePhase(entry.wavePhase, effectiveSpeed, dt);
+        }
+        entry.waveUniforms.uWavePhase.value = entry.wavePhase;
+        entry.waveUniforms.uBend.value = this.reducedMotion ? 0 : entry.bend;
+
         entry.mesh.position.set(
           entry.swimmer.x,
           entry.swimmer.y,
           entry.swimmer.z,
         );
-        entry.mesh.scale.x = entry.swimmer.heading;
+        entry.mesh.rotation.y = meshRotationY(entry.swimmer, entry.noseDir);
       }
     }
 

@@ -7,10 +7,27 @@ export interface DisplayFishPosition {
   readonly x: number;
   readonly y: number;
   readonly z: number;
+  readonly turn: number;
+  readonly width: number;
+  readonly height: number;
+  readonly heading: 1 | -1;
+  readonly screenX: number;
+  readonly screenY: number;
+  readonly screenWidth: number;
+  readonly screenHeight: number;
+}
+
+export interface AddDrawingOptions {
+  readonly x?: number;
+  readonly y?: number;
+  readonly z?: number;
+  readonly heading?: 1 | -1;
+  readonly speed?: number;
+  readonly bobAmplitude?: number;
 }
 
 export interface DisplayTestHook {
-  addDrawing(drawing: Drawing): Promise<void>;
+  addDrawing(drawing: Drawing, options?: AddDrawingOptions): Promise<void>;
   clear(): void;
   count(): number;
   ids(): string[];
