@@ -9,7 +9,11 @@ const POISSON_ITERATIONS = 40;
 const POISSON_OMEGA = 1.65;
 const PILLOW_REF_SCALE_RATIO = 0.125;
 const EDGE_T_EPSILON = 0.05;
-const BOUNDARY_UV_INSET = 0.55;
+/** The body reaches this many cells past the drawing; the drawing's own alpha cuts the edge. */
+const GROW_CELLS = 2.2;
+/** Flat rim, like the seam of a plush toy: keeps the outline crisp and unstretched. */
+const SEAM_FLAT_CELLS = 1.3;
+const SEAM_FULL_CELLS = 5;
 const FLAT_FALLBACK_SEGMENTS_X = 8;
 
 export interface PuffyShapeInput {
@@ -343,6 +347,44 @@ function computePillowHeightField(
   return heightField;
 }
 
+/**
+ * Mask for the mesh: the drawing plus a small margin, so that the coarse mesh
+ * edge never cuts through the outline.
+ */
+function growMask(
+  paddedAlpha: Float32Array,
+  pw: number,
+  ph: number,
+  dx: number,
+  dy: number,
+): Float32Array {
+  const outside = paddedAlpha.map((a) => (a >= ALPHA_THRESHOLD ? 0 : 1));
+  const distance = computeDistanceField(outside, pw, ph, dx, dy);
+  const cell = Math.max(dx, dy);
+  return paddedAlpha.map((a, i) =>
+    a >= ALPHA_THRESHOLD
+      ? 1
+      : clamp(ALPHA_THRESHOLD + GROW_CELLS - distance[i] / cell, 0, 1),
+  );
+}
+
+/** Presses the body flat along its edge and lets it rise smoothly from there. */
+function pressSeam(
+  heightField: Float32Array,
+  distField: Float32Array,
+  cell: number,
+): Float32Array {
+  return heightField.map((h, i) => {
+    const t = clamp(
+      (distField[i] / cell - SEAM_FLAT_CELLS) /
+        (SEAM_FULL_CELLS - SEAM_FLAT_CELLS),
+      0,
+      1,
+    );
+    return h * t * t * (3 - 2 * t);
+  });
+}
+
 function sampleBilinear(
   grid: Float32Array,
   pw: number,
@@ -548,11 +590,11 @@ function triangulatePuffyGrid(
     if (m0 > 0) {
       const t = clamp(m0 / (m0 - m1), EDGE_T_EPSILON, 1 - EDGE_T_EPSILON);
       gx = ex + t;
-      gxUv = ex + t * BOUNDARY_UV_INSET;
+      gxUv = ex + t;
     } else {
       const t = clamp(m1 / (m1 - m0), EDGE_T_EPSILON, 1 - EDGE_T_EPSILON);
       gx = ex + 1 - t;
-      gxUv = ex + 1 - t * BOUNDARY_UV_INSET;
+      gxUv = ex + 1 - t;
     }
 
     const uPos = clamp((gx - 0.5) / mw, 0, 1);
@@ -580,11 +622,11 @@ function triangulatePuffyGrid(
     if (m0 > 0) {
       const t = clamp(m0 / (m0 - m1), EDGE_T_EPSILON, 1 - EDGE_T_EPSILON);
       gy = ey + t;
-      gyUv = ey + t * BOUNDARY_UV_INSET;
+      gyUv = ey + t;
     } else {
       const t = clamp(m1 / (m1 - m0), EDGE_T_EPSILON, 1 - EDGE_T_EPSILON);
       gy = ey + 1 - t;
-      gyUv = ey + 1 - t * BOUNDARY_UV_INSET;
+      gyUv = ey + 1 - t;
     }
 
     const uPos = clamp((ex - 0.5) / mw, 0, 1);
@@ -859,15 +901,12 @@ export function buildPuffyShape(input: PuffyShapeInput): PuffyShapeGeometry {
   const dy = height / gh;
 
   const distField = computeDistanceField(paddedAlpha, pw, ph, dx, dy);
-  const heightField = computePillowHeightField(
-    paddedAlpha,
+  const heightField = pressSeam(
+    computePillowHeightField(paddedAlpha, distField, pw, ph, dx, dy, height),
     distField,
-    pw,
-    ph,
-    dx,
-    dy,
-    height,
+    Math.max(dx, dy),
   );
+  const meshMask = growMask(paddedAlpha, pw, ph, dx, dy);
 
   // Choose the finest mesh grid whose triangle count stays within PUFFY_MAX_TRIANGLES.
   let mw = gw;
@@ -878,7 +917,7 @@ export function buildPuffyShape(input: PuffyShapeInput): PuffyShapeGeometry {
     mh = Math.max(2, Math.round(mh * scale));
   }
 
-  let sampled = sampleMeshGrid(paddedAlpha, heightField, gw, gh, mw, mh);
+  let sampled = sampleMeshGrid(meshMask, heightField, gw, gh, mw, mh);
   let triCount = countMeshTriangles(sampled);
 
   while (triCount > PUFFY_MAX_TRIANGLES && (mw > 2 || mh > 2)) {
@@ -890,7 +929,7 @@ export function buildPuffyShape(input: PuffyShapeInput): PuffyShapeGeometry {
     }
     mw = nextMw;
     mh = nextMh;
-    sampled = sampleMeshGrid(paddedAlpha, heightField, gw, gh, mw, mh);
+    sampled = sampleMeshGrid(meshMask, heightField, gw, gh, mw, mh);
     triCount = countMeshTriangles(sampled);
   }
 

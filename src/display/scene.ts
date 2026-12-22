@@ -167,7 +167,8 @@ function createPuffyBodyWaveMaterial(
   const material = new THREE.MeshBasicMaterial({
     map: texture,
     transparent: false,
-    alphaTest: 0.05,
+    alphaTest: 0.5,
+    alphaToCoverage: true,
     side: THREE.FrontSide,
     depthWrite: true,
   });
