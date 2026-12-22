@@ -172,3 +172,72 @@ export function createSendIcon(): SVGSVGElement {
   svg.append(eye);
   return svg;
 }
+
+export function createChangeFishIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 32 32");
+  svg.setAttribute("width", "32");
+  svg.setAttribute("height", "32");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  svg.setAttribute("class", "btn-icon change-fish-icon");
+
+  const strokeAttrs = {
+    stroke: "currentColor",
+    "stroke-width": "2.1",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+  };
+
+  // Top left-to-right cycle arrow.
+  appendPath(svg, "M8 8.5A10.5 10.5 0 0 1 24 8.5", strokeAttrs);
+  appendPath(svg, "M21 5.5 24.5 8.5 20.5 10.5", strokeAttrs);
+
+  // Bottom right-to-left cycle arrow.
+  appendPath(svg, "M24 23.5A10.5 10.5 0 0 1 8 23.5", strokeAttrs);
+  appendPath(svg, "M11 26.5 7.5 23.5 11.5 21.5", strokeAttrs);
+
+  // Friendly fish in the center.
+  appendPath(
+    svg,
+    "M17.5 12C21.2 12 24.4 13.9 26 16C24.4 18.1 21.2 20 17.5 20C14.4 20 12 18.7 10.5 17L7 19.3V12.7L10.5 15C12 13.3 14.4 12 17.5 12Z",
+    {
+      ...strokeAttrs,
+      fill: "currentColor",
+      "fill-opacity": "0.18",
+    },
+  );
+  const eye = document.createElementNS(SVG_NS, "circle");
+  eye.setAttribute("cx", "20.8");
+  eye.setAttribute("cy", "15.2");
+  eye.setAttribute("r", "1.2");
+  eye.setAttribute("fill", "currentColor");
+  svg.append(eye);
+
+  return svg;
+}
+
+export function createCloseIcon(): SVGSVGElement {
+  const svg = createIconRoot("btn-icon close-icon");
+  const strokeAttrs = {
+    stroke: "currentColor",
+    "stroke-width": "2.6",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+  };
+  appendPath(svg, "M6 6 18 18", strokeAttrs);
+  appendPath(svg, "M18 6 6 18", strokeAttrs);
+  return svg;
+}
+
+export function createCheckIcon(): SVGSVGElement {
+  const svg = createIconRoot("btn-icon check-icon");
+  appendPath(svg, "M5 13 10 18 19 7", {
+    stroke: "currentColor",
+    "stroke-width": "2.8",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+  });
+  return svg;
+}

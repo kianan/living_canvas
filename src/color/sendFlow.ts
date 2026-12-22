@@ -1,4 +1,3 @@
-import { newId } from "../shared/id";
 import { getTransport } from "../shared/transport";
 import type { ColoringCanvas } from "./canvas/ColoringCanvas";
 import { createSendIcon } from "./icons";
@@ -10,12 +9,18 @@ const SEND_ERROR_TEXT = "Oops, try again";
 
 type SendState = "idle" | "sending" | "sent";
 
+export interface CurrentFishInfo {
+  readonly templateId: string;
+  readonly drawingId: string;
+}
+
 export interface SendFlowOptions {
   readonly canvas: ColoringCanvas;
   readonly sessionId: string;
-  readonly templateId: string;
+  readonly getFishInfo: () => CurrentFishInfo;
   readonly workspace: HTMLElement;
   readonly onLockChange: (locked: boolean) => void;
+  readonly onColorAnother?: (sentTemplateId: string) => void;
 }
 
 export interface SendFlow {
@@ -28,12 +33,13 @@ export interface SendFlow {
 export function createSendFlow({
   canvas,
   sessionId,
-  templateId,
+  getFishInfo,
   workspace,
   onLockChange,
+  onColorAnother,
 }: SendFlowOptions): SendFlow {
   let sendState: SendState = "idle";
-  let drawingId = newId();
+  let lastSentTemplateId: string | null = null;
   let activeErrorEl: HTMLElement | null = null;
   let activeSentOverlay: HTMLElement | null = null;
 
@@ -80,14 +86,18 @@ export function createSendFlow({
   };
 
   const handleColorAnother = (): void => {
+    const sentTemplateId = lastSentTemplateId;
+    lastSentTemplateId = null;
     activeSentOverlay?.remove();
     activeSentOverlay = null;
     clearError();
-    drawingId = newId();
     sendState = "idle";
     canvas.clear();
     canvas.resetHistory();
     updateControls();
+    if (sentTemplateId !== null) {
+      onColorAnother?.(sentTemplateId);
+    }
   };
 
   const showSentOverlay = (): void => {
@@ -120,6 +130,7 @@ export function createSendFlow({
       return;
     }
 
+    const { templateId, drawingId } = getFishInfo();
     sendState = "sending";
     clearError();
     updateControls();
@@ -138,6 +149,7 @@ export function createSendFlow({
       return;
     }
 
+    lastSentTemplateId = templateId;
     sendState = "sent";
     updateControls();
     showSentOverlay();

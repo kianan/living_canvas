@@ -91,6 +91,41 @@ body {
   overflow: hidden;
 }
 
+.canvas-area {
+  position: relative;
+  flex: 1 1 0;
+  align-self: stretch;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  justify-content: center;
+  gap: 10px;
+}
+
+.change-fish-btn {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+}
+
+.change-fish-btn:active:not(:disabled) {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0369a1;
+}
+
+.change-fish-icon {
+  width: 32px;
+  height: 32px;
+}
+
 .canvas-slot {
   flex: 1 1 0;
   align-self: stretch;
@@ -443,6 +478,195 @@ body {
   outline-offset: 2px;
 }
 
+.fish-chooser {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.fish-chooser--modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  padding: max(12px, env(safe-area-inset-top))
+    max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
+  background: rgba(15, 23, 42, 0.48);
+}
+
+.fish-chooser--after-send {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  padding: 6px;
+  background: rgba(219, 234, 254, 0.88);
+  border-radius: 20px;
+}
+
+.fish-chooser-panel {
+  width: 100%;
+  height: 100%;
+  max-width: 960px;
+  max-height: 780px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 24px;
+  background: linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+  overflow: hidden;
+}
+
+.fish-chooser--after-send .fish-chooser-panel {
+  max-width: 100%;
+  max-height: 100%;
+  padding: 8px;
+  gap: 8px;
+  border-radius: 18px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+}
+
+.fish-chooser-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.fish-chooser-close {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  min-width: 56px;
+  min-height: 56px;
+  padding: 0;
+  border: 2px solid rgba(15, 23, 42, 0.18);
+  border-radius: 16px;
+  background: #ffffff;
+  color: #0f172a;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.fish-chooser-close:active {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0369a1;
+}
+
+.fish-chooser-close:focus-visible {
+  outline: 3px solid #0284c7;
+  outline-offset: 2px;
+}
+
+.close-icon {
+  width: 28px;
+  height: 28px;
+}
+
+.fish-chooser-grid {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 12px;
+  padding: 4px;
+}
+
+.fish-chooser--after-send .fish-chooser-grid {
+  gap: 8px;
+  padding: 3px;
+}
+
+.fish-card {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-width: 56px;
+  min-height: 56px;
+  padding: 10px;
+  border: 3px solid rgba(15, 23, 42, 0.14);
+  border-radius: 20px;
+  background: #e0f2fe;
+  cursor: pointer;
+  overflow: hidden;
+  touch-action: manipulation;
+}
+
+.fish-chooser--after-send .fish-card {
+  padding: 6px;
+  border-radius: 14px;
+}
+
+.fish-card:active {
+  background: #bae6fd;
+}
+
+.fish-card:focus-visible {
+  outline: 3px solid #0f172a;
+  outline-offset: 2px;
+}
+
+.fish-card[aria-pressed="true"] {
+  border-color: #0284c7;
+  background: #bae6fd;
+  box-shadow:
+    0 0 0 3px #0284c7,
+    0 8px 20px rgba(2, 132, 199, 0.22);
+}
+
+.fish-card-media {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.fish-card-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+}
+
+.fish-card-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #0284c7;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.2);
+}
+
+.check-icon {
+  width: 18px;
+  height: 18px;
+}
+
 @media (orientation: portrait) {
   .color-workspace {
     flex-direction: column;
@@ -452,7 +676,7 @@ body {
       max(14px, env(safe-area-inset-left));
   }
 
-  .canvas-slot {
+  .canvas-area {
     width: 100%;
     height: auto;
   }
@@ -514,6 +738,10 @@ body {
     gap: 4px;
     padding: 4px max(4px, env(safe-area-inset-right))
       max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+  }
+
+  .canvas-area {
+    gap: 4px;
   }
 
   .canvas-frame {
