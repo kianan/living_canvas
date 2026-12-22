@@ -54,11 +54,15 @@ function showWebGLFallback(): void {
 }
 
 let activeScene: DisplayScene | null = null;
+let pageDisposed = false;
 const tankSync = new DisplayTankSync(() => getTransport());
 
 async function initTheme(target: HTMLElement): Promise<void> {
   try {
     const theme = await loadTheme("aquarium");
+    if (pageDisposed) {
+      return;
+    }
     target.textContent = theme.title;
     document.body.style.background = `linear-gradient(180deg, ${theme.background.top} 0%, ${theme.background.bottom} 100%)`;
 
@@ -186,7 +190,7 @@ if (isTestMode()) {
 
 void applySession(getOrCreateSessionId(storage));
 
-window.addEventListener("keydown", (event) => {
+const handleKeyDown = (event: KeyboardEvent): void => {
   if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
     return;
   }
@@ -196,4 +200,19 @@ window.addEventListener("keydown", (event) => {
   } else if (key === "l") {
     activeScene?.toggleLook();
   }
-});
+};
+
+const handlePageHide = (): void => {
+  if (pageDisposed) {
+    return;
+  }
+  pageDisposed = true;
+  window.removeEventListener("keydown", handleKeyDown);
+  window.removeEventListener("pagehide", handlePageHide);
+  tankSync.dispose();
+  activeScene?.dispose();
+  activeScene = null;
+};
+
+window.addEventListener("keydown", handleKeyDown);
+window.addEventListener("pagehide", handlePageHide);

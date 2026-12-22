@@ -7,5 +7,6 @@
   },
   "maxOnScreen": 30,
   "motion": "swim",
-  "templates": ["fish-basic", "fish-puffer", "fish-angel", "fish-shark"]
+  "templates": ["fish-basic", "fish-puffer", "fish-angel", "fish-shark"],
+  "scenery": ["rays", "floor", "seaweed", "bubbles"]
 }

@@ -3,7 +3,9 @@ import { loadTemplateMeta } from "../shared/templateMeta";
 import type {
   AddDrawingOptions,
   DisplayFishPosition,
+  DisplayFrameStats,
   DisplayRendererInfo,
+  DisplaySceneryInfo,
   DisplayTestHook,
 } from "../shared/testHooks";
 import type {
@@ -51,12 +53,24 @@ import {
 } from "./stagecraft";
 import type { SwimBounds, SwimHeading } from "./swimmer";
 import {
+  createTankAnimal,
+  getTankBoundsAtDepth,
+  stepTankAnimals,
+  TANK_REDUCED_MOTION_SPEED_SCALE,
+  type TankAnimalState,
+  type TankEnvironment,
+} from "./tankMotion";
+import {
   computeTurnAngle,
-  createTurningSwimmer,
   stepTurningSwimmer,
   turnSpeedFactor,
   type TurningSwimmerState,
 } from "./turn";
+import {
+  FLOOR_MAX_HEIGHT_FRACTION,
+  WaterScenery,
+  type WaterViewport,
+} from "./water";
 
 export const WEBGL_FALLBACK_MESSAGE = "This screen can't show the aquarium";
 
@@ -86,7 +100,8 @@ const MAX_BOB_AMPLITUDE = 0.3;
 const MIN_BOB_FREQUENCY = 1.2;
 const MAX_BOB_FREQUENCY = 2.4;
 
-const REDUCED_MOTION_SPEED_SCALE = 0.35;
+const REDUCED_MOTION_SPEED_SCALE = TANK_REDUCED_MOTION_SPEED_SCALE;
+const FRAME_TIME_WINDOW = 60;
 const BODY_WAVE_PROGRAM_CACHE_KEY = "fish-body-wave-v1";
 const PUFFY_BODY_WAVE_PROGRAM_CACHE_KEY = "fish-puffy-body-wave-v1";
 const QR_CLEARANCE_MARGIN_PX = 24;
@@ -146,6 +161,7 @@ interface FishEntry {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   readonly waveUniforms: BodyWaveUniforms;
   wavePhase: number;
+  tankAnimal: TankAnimalState;
   swimmer: TurningSwimmerState;
   renderX: number;
   renderY: number;
@@ -581,6 +597,7 @@ export class DisplayScene {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly backgroundTexture: THREE.CanvasTexture | null;
+  private readonly waterScenery: WaterScenery;
   private readonly themeName: string;
   private readonly knownTemplates: ReadonlySet<string>;
   private readonly maxOnScreen: number;
@@ -593,6 +610,7 @@ export class DisplayScene {
   private readonly leavingByInstanceId = new Map<number, FishEntry>();
   private readonly splashes: SplashInstance[] = [];
   private readonly loadingIds = new Set<string>();
+  private readonly frameSamples = new Float64Array(FRAME_TIME_WINDOW);
 
   private stagecraft: StagecraftState;
   private currentLook: DisplayLook;
@@ -600,8 +618,15 @@ export class DisplayScene {
   private crowd = 1;
   private generation = 0;
   private nextAddedOrder = 0;
+  private bubbleAnimalCursor = 0;
+  private frameSampleCount = 0;
+  private frameSampleIndex = 0;
+  private lastFrameDurationMs = 0;
   private lastFrameTime: number | null = null;
   private rafId: number | null = null;
+  private cachedQrRect: ScreenRect | null = null;
+  private qrRectDirty = true;
+  private qrRectAgeSeconds = 0;
   private disposed = false;
 
   constructor(container: HTMLElement, theme: ThemeManifest) {
@@ -667,6 +692,13 @@ export class DisplayScene {
     this.camera.position.set(0, 0, CAMERA_Z);
     this.camera.lookAt(0, 0, 0);
     this.camera.updateMatrixWorld();
+
+    this.waterScenery = new WaterScenery(
+      this.scene,
+      theme,
+      this.getWaterViewport(),
+      { reducedMotion: this.reducedMotion },
+    );
 
     container.prepend(this.renderer.domElement);
     window.addEventListener("resize", this.handleResize);
@@ -755,19 +787,23 @@ export class DisplayScene {
     );
     const mesh = new THREE.Mesh(geometry, material);
 
-    const swimmer = createTurningSwimmer({
-      minDepthZ: MIN_DEPTH_Z,
-      maxDepthZ: MAX_DEPTH_Z,
+    const qrRectForSpawn = this.getQrRect();
+    const existingAnimals = this.fishEntries.map((item) => item.tankAnimal);
+    const tankAnimal = createTankAnimal({
+      id: drawing.id,
+      width: width * this.crowd,
+      height: height * this.crowd,
+      env: this.getTankEnvironment(qrRectForSpawn),
       minSpeed: MIN_SPEED,
       maxSpeed: MAX_SPEED,
       minBobAmplitude: MIN_BOB_AMPLITUDE,
       maxBobAmplitude: MAX_BOB_AMPLITUDE,
       minBobFrequency: MIN_BOB_FREQUENCY,
       maxBobFrequency: MAX_BOB_FREQUENCY,
-      getBoundsAtDepth: (z) =>
-        this.getBoundsAtDepth(z, width * this.crowd, height * this.crowd),
+      existingAnimals,
       overrides: options,
     });
+    const swimmer = tankAnimal.swimmer;
 
     const arrivalKind: ArrivalKind = options?.arrival ?? "instant";
     const enqueued = enqueueArrival(this.stagecraft, drawing.id, {
@@ -795,6 +831,7 @@ export class DisplayScene {
       mesh,
       waveUniforms,
       wavePhase,
+      tankAnimal,
       swimmer,
       renderX: swimmer.x,
       renderY: swimmer.y,
@@ -1013,6 +1050,27 @@ export class DisplayScene {
     };
   }
 
+  sceneryInfo(): DisplaySceneryInfo {
+    return this.waterScenery.getInfo();
+  }
+
+  frameStats(): DisplayFrameStats {
+    const samples = Math.min(this.frameSampleCount, FRAME_TIME_WINDOW);
+    let total = 0;
+    for (let i = 0; i < samples; i += 1) {
+      total += this.frameSamples[i];
+    }
+    return {
+      averageMs: samples > 0 ? total / samples : 0,
+      lastMs: this.lastFrameDurationMs,
+      samples: this.frameSampleCount,
+    };
+  }
+
+  isDisposed(): boolean {
+    return this.disposed;
+  }
+
   getTestHook(): DisplayTestHook {
     return {
       addDrawing: (drawing: Drawing, options?: AddDrawingOptions) =>
@@ -1023,6 +1081,9 @@ export class DisplayScene {
       positions: () => this.positions(),
       look: () => this.look(),
       rendererInfo: () => this.rendererInfo(),
+      sceneryInfo: () => this.sceneryInfo(),
+      frameStats: () => this.frameStats(),
+      isDisposed: () => this.isDisposed(),
     };
   }
 
@@ -1041,6 +1102,8 @@ export class DisplayScene {
       this.handleReducedMotionChange,
     );
     this.clear();
+    this.waterScenery.dispose();
+    this.scene.background = null;
     this.backgroundTexture?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -1103,20 +1166,28 @@ export class DisplayScene {
   }
 
   private getQrRect(): ScreenRect | null {
+    if (!this.qrRectDirty && this.cachedQrRect !== null) {
+      return this.cachedQrRect;
+    }
     const el = document.querySelector<HTMLElement>(".qr-card");
     if (!el) {
+      this.cachedQrRect = null;
       return null;
     }
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) {
+      this.cachedQrRect = null;
       return null;
     }
-    return {
+    this.cachedQrRect = {
       left: rect.left,
       top: rect.top,
       right: rect.right,
       bottom: rect.bottom,
     };
+    this.qrRectDirty = false;
+    this.qrRectAgeSeconds = 0;
+    return this.cachedQrRect;
   }
 
   private computeEntryShowPlacement(
@@ -1536,31 +1607,50 @@ export class DisplayScene {
     }
   }
 
+  private getWaterViewport(): WaterViewport {
+    const width = Math.max(1, window.innerWidth);
+    const height = Math.max(1, window.innerHeight);
+    return {
+      width,
+      height,
+      aspect: width / height,
+      cameraZ: this.camera.position.z,
+      cameraFovDeg: this.camera.fov,
+    };
+  }
+
+  private getTankEnvironment(
+    qrRect: Readonly<ScreenRect> | null,
+  ): TankEnvironment {
+    return {
+      viewportWidth: Math.max(1, window.innerWidth),
+      viewportHeight: Math.max(1, window.innerHeight),
+      cameraZ: this.camera.position.z,
+      cameraFovDeg: this.camera.fov,
+      minDepthZ: MIN_DEPTH_Z,
+      maxDepthZ: MAX_DEPTH_Z,
+      viewportMargin: VIEWPORT_MARGIN,
+      floorFraction: this.waterScenery.hasFloor()
+        ? FLOOR_MAX_HEIGHT_FRACTION
+        : 0,
+      qrRect,
+      reducedMotion: this.reducedMotion,
+    };
+  }
+
   private getBoundsAtDepth(
     z: number,
     width: number,
     height: number,
   ): SwimBounds {
-    const distance = Math.max(0.1, this.camera.position.z - z);
-    const halfVisibleHeight =
-      distance * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const halfVisibleWidth = halfVisibleHeight * this.camera.aspect;
-
-    const maxX = Math.max(0, halfVisibleWidth - width / 2 - VIEWPORT_MARGIN);
-    const maxY = Math.max(0, halfVisibleHeight - height / 2 - VIEWPORT_MARGIN);
-
-    return {
-      minX: -maxX,
-      maxX,
-      minY: -maxY,
-      maxY,
-    };
+    return getTankBoundsAtDepth(this.getTankEnvironment(null), z, width, height);
   }
 
   private readonly handleReducedMotionChange = (
     event: MediaQueryListEvent,
   ): void => {
     this.reducedMotion = event.matches;
+    this.waterScenery.setReducedMotion(this.reducedMotion);
     this.stagecraft = setStagecraftReducedMotion(
       this.stagecraft,
       this.reducedMotion,
@@ -1588,10 +1678,12 @@ export class DisplayScene {
 
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.qrRectDirty = true;
     this.renderer.setPixelRatio(
       Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO),
     );
     this.renderer.setSize(width, height);
+    this.waterScenery.resize(this.getWaterViewport());
     this.renderer.render(this.scene, this.camera);
   };
 
@@ -1600,12 +1692,18 @@ export class DisplayScene {
       return;
     }
 
+    const frameStart = performance.now();
     const rawDt =
       this.lastFrameTime === null ? 0 : (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
     const dt = Math.min(Math.max(rawDt, 0), MAX_DT_SECONDS);
 
     if (dt > 0) {
+      this.qrRectAgeSeconds += dt;
+      if (this.qrRectAgeSeconds >= 0.5) {
+        this.qrRectDirty = true;
+      }
+      this.waterScenery.update(dt);
       this.crowd = easeCrowdScale(
         this.crowd,
         crowdScale(this.fishEntries.length),
@@ -1645,12 +1743,8 @@ export class DisplayScene {
         }
       }
 
-      const needsShowPlacement =
-        stageStep.splashInstanceIds.length > 0 ||
-        this.stagecraft.active.some(
-          (item) => item.phase === "arriving" || item.phase === "showing",
-        );
-      const qrRect = needsShowPlacement ? this.getQrRect() : null;
+      const qrRect =
+        this.stagecraft.active.length > 0 ? this.getQrRect() : null;
 
       for (const instanceId of stageStep.splashInstanceIds) {
         const entry = this.activeByInstanceId.get(instanceId);
@@ -1668,24 +1762,40 @@ export class DisplayScene {
         }
       }
 
+      const swimmingEntries: FishEntry[] = [];
+      const swimmingStates: TankAnimalState[] = [];
       for (const item of this.stagecraft.active) {
+        if (item.phase !== "swimming") {
+          continue;
+        }
         const entry = this.activeByInstanceId.get(item.instanceId);
         if (!entry) {
           continue;
         }
-        if (item.phase === "swimming") {
-          const bounds = this.getBoundsAtDepth(
-            entry.swimmer.z,
-            entry.width * this.crowd,
-            entry.height * this.crowd,
-          );
-          const swimmerInput = this.reducedMotion
-            ? { ...entry.swimmer, bobAmplitude: 0 }
-            : entry.swimmer;
-          const stepped = stepTurningSwimmer(swimmerInput, stepDt, bounds);
-          entry.swimmer = this.reducedMotion
-            ? { ...stepped, bobAmplitude: entry.swimmer.bobAmplitude }
-            : stepped;
+        swimmingEntries.push(entry);
+        swimmingStates.push({
+          ...entry.tankAnimal,
+          width: entry.width * this.crowd,
+          height: entry.height * this.crowd,
+          swimmer: entry.swimmer,
+        });
+      }
+
+      if (swimmingStates.length > 0) {
+        const tankEnv = this.getTankEnvironment(qrRect);
+        const steppedAnimals = stepTankAnimals(swimmingStates, dt, tankEnv);
+        for (let i = 0; i < swimmingEntries.length; i += 1) {
+          const entry = swimmingEntries[i];
+          const steppedAnimal = steppedAnimals[i];
+          entry.tankAnimal = steppedAnimal;
+          entry.swimmer = steppedAnimal.swimmer;
+        }
+      }
+
+      for (const item of this.stagecraft.active) {
+        const entry = this.activeByInstanceId.get(item.instanceId);
+        if (!entry) {
+          continue;
         }
 
         const effectiveSpeed =
@@ -1699,6 +1809,24 @@ export class DisplayScene {
         entry.waveUniforms.uBend.value = this.reducedMotion ? 0 : entry.bend;
 
         this.applyActiveStagePose(entry, item, qrRect);
+      }
+
+      if (swimmingEntries.length > 0 && !this.reducedMotion) {
+        const idx = this.bubbleAnimalCursor % swimmingEntries.length;
+        this.bubbleAnimalCursor = (idx + 1) % swimmingEntries.length;
+        const emitter = swimmingEntries[idx];
+        if (emitter.swimmer.speed > 0) {
+          const mouthX =
+            emitter.renderX +
+            emitter.swimmer.heading * emitter.width * emitter.renderScale * 0.42;
+          const mouthY =
+            emitter.renderY + emitter.height * emitter.renderScale * 0.08;
+          this.waterScenery.maybeEmitAnimalBubble(
+            mouthX,
+            mouthY,
+            emitter.renderZ - 0.08,
+          );
+        }
       }
 
       for (const item of this.stagecraft.leaving) {
@@ -1738,6 +1866,12 @@ export class DisplayScene {
     }
 
     this.renderer.render(this.scene, this.camera);
+    const frameDuration = performance.now() - frameStart;
+    this.lastFrameDurationMs = frameDuration;
+    this.frameSamples[this.frameSampleIndex] = frameDuration;
+    this.frameSampleIndex = (this.frameSampleIndex + 1) % FRAME_TIME_WINDOW;
+    this.frameSampleCount += 1;
+
     this.rafId = window.requestAnimationFrame(this.tick);
   };
 }

@@ -7,6 +7,22 @@ export interface DisplayRendererInfo {
   readonly textures: number;
 }
 
+export interface DisplaySceneryInfo {
+  readonly active: readonly string[];
+  readonly floorTopFraction: number | null;
+  readonly floorBottomFraction: number | null;
+  readonly seaweedLeftMaxFraction: number | null;
+  readonly seaweedRightMinFraction: number | null;
+  readonly seaweedFrontWidthFraction: number | null;
+  readonly reducedMotion: boolean;
+}
+
+export interface DisplayFrameStats {
+  readonly averageMs: number;
+  readonly lastMs: number;
+  readonly samples: number;
+}
+
 export type DisplayFishPhase = "arriving" | "showing" | "swimming" | "leaving";
 
 export type DisplayArrivalKind = "live" | "existing" | "instant";
@@ -46,6 +62,9 @@ export interface DisplayTestHook {
   positions(): DisplayFishPosition[];
   look(): DisplayLook;
   rendererInfo(): DisplayRendererInfo;
+  sceneryInfo(): DisplaySceneryInfo;
+  frameStats(): DisplayFrameStats;
+  isDisposed(): boolean;
 }
 
 export interface LivingCanvasTestHooks {
