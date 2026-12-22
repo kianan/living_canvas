@@ -7,7 +7,9 @@ import {
   newSession,
   type SessionStorage,
 } from "../shared/session";
+import { isTestMode, registerTestHooks } from "../shared/testHooks";
 import { loadTheme } from "../shared/theme";
+import { getTransport } from "../shared/transport";
 
 const page = getPageMeta("display");
 const app = document.querySelector<HTMLElement>("#app") ?? document.body;
@@ -137,6 +139,10 @@ async function applySession(sessionId: string): Promise<void> {
 export function startNewTank(): Promise<void> {
   const nextSessionId = newSession(storage);
   return applySession(nextSessionId);
+}
+
+if (isTestMode()) {
+  registerTestHooks({ transport: getTransport() });
 }
 
 void applySession(getOrCreateSessionId(storage));

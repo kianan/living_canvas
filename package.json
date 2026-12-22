@@ -18,6 +18,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "idb": "8.0.4",
     "qrcode": "1.5.4",
     "zod": "4.6.7"
   },
@@ -27,6 +28,7 @@
     "@types/node": "24.19.5",
     "@types/qrcode": "1.5.6",
     "eslint": "10.17.0",
+    "fake-indexeddb": "6.2.9",
     "globals": "17.15.1",
     "prettier": "3.10.3",
     "typescript": "6.0.3",

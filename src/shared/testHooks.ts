@@ -1,7 +1,9 @@
 import type { ColoringCanvas } from "../color/canvas/ColoringCanvas";
+import type { DrawingTransport } from "./transport";
 
 export interface LivingCanvasTestHooks {
   canvas?: ColoringCanvas;
+  transport?: DrawingTransport;
 }
 
 declare global {
