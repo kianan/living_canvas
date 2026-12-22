@@ -17,6 +17,11 @@ import {
   type PaintSnapshot,
 } from "./paintSnapshot";
 import {
+  PointerPolicy,
+  PressureSmoother,
+  pressureToWidth,
+} from "./pointerPolicy";
+import {
   DEFAULT_BLEED_RADIUS,
   DEFAULT_SNAP_RADIUS,
   expandRegions,
@@ -204,8 +209,9 @@ export class ColoringCanvas {
   private brushSize = DEFAULT_BRUSH_SIZE;
   private tool: CanvasTool = "brush";
   private activeTool: CanvasTool = "brush";
-  private activePointerId: number | null = null;
-  private activePointerType: string | null = null;
+  private readonly pointerPolicy = new PointerPolicy();
+  private readonly pressureSmoother = new PressureSmoother();
+  private lastStrokeWidth = DEFAULT_BRUSH_SIZE;
   private lastPoint: Point | null = null;
   private lastMidPoint: Point | null = null;
   private hasMoved = false;
@@ -378,9 +384,13 @@ export class ColoringCanvas {
     return this.tool;
   }
 
+  public clearPenCooldown(): void {
+    this.pointerPolicy.clearPenCooldown();
+  }
+
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
-    if (!enabled && this.activePointerId !== null) {
+    if (!enabled && this.pointerPolicy.hasActivePointer()) {
       const wasStroke = this.activeTool !== "fill";
       if (wasStroke) {
         this.commitStroke();
@@ -405,7 +415,11 @@ export class ColoringCanvas {
   }
 
   public undo(): void {
-    if (this.destroyed || !this.enabled || this.activePointerId !== null) {
+    if (
+      this.destroyed ||
+      !this.enabled ||
+      this.pointerPolicy.hasActivePointer()
+    ) {
       return;
     }
     const entry = this.history.undo();
@@ -423,7 +437,11 @@ export class ColoringCanvas {
   }
 
   public redo(): void {
-    if (this.destroyed || !this.enabled || this.activePointerId !== null) {
+    if (
+      this.destroyed ||
+      !this.enabled ||
+      this.pointerPolicy.hasActivePointer()
+    ) {
       return;
     }
     const entry = this.history.redo();
@@ -446,7 +464,7 @@ export class ColoringCanvas {
   }
 
   public clear(): void {
-    const hadActiveStroke = this.activePointerId !== null;
+    const hadActiveStroke = this.pointerPolicy.hasActivePointer();
     if (hadActiveStroke) {
       this.releaseActivePointer();
     }
@@ -490,7 +508,7 @@ export class ColoringCanvas {
     if (this.paintedPixelCount > 0) {
       return false;
     }
-    if (this.activePointerId !== null && this.strokePaintedInSession) {
+    if (this.pointerPolicy.hasActivePointer() && this.strokePaintedInSession) {
       return false;
     }
     return true;
@@ -527,7 +545,7 @@ export class ColoringCanvas {
     if (
       this.destroyed ||
       !this.enabled ||
-      this.activePointerId !== null ||
+      this.pointerPolicy.hasActivePointer() ||
       !this.regionMap ||
       !this.expandedRegions
     ) {
@@ -692,15 +710,8 @@ export class ColoringCanvas {
 
   public destroy(): void {
     this.destroyed = true;
-    this.activePointerId = null;
-    this.activePointerType = null;
-    this.lastPoint = null;
-    this.lastMidPoint = null;
-    this.hasMoved = false;
-    this.resetStrokeBounds();
-    this.strokePaintedInSession = false;
-    this.fillStartPoint = null;
-    this.fillExceededMoveThreshold = false;
+    this.pointerPolicy.reset();
+    this.resetStrokeSessionState();
 
     this.container.removeEventListener("pointerdown", this.handlePointerDown);
     this.container.removeEventListener("pointermove", this.handlePointerMove);
@@ -815,8 +826,19 @@ export class ColoringCanvas {
     }
   }
 
-  private drawDot(point: Point): void {
-    const radius = this.brushSize / 2;
+  private resolveStrokeWidth(
+    pointerType: string,
+    rawPressure?: number,
+  ): number {
+    if (pointerType !== "pen") {
+      return this.brushSize;
+    }
+    const smoothed = this.pressureSmoother.next(rawPressure);
+    return pressureToWidth(this.brushSize, smoothed);
+  }
+
+  private drawDot(point: Point, width: number): void {
+    const radius = width / 2;
     this.expandStrokeBounds(point, radius);
     this.withToolComposite(() => {
       this.paintCtx.beginPath();
@@ -827,38 +849,110 @@ export class ColoringCanvas {
     });
   }
 
-  private drawCurve(start: Point, control: Point, end: Point): void {
-    const radius = this.brushSize / 2;
-    this.expandStrokeBounds(start, radius);
-    this.expandStrokeBounds(control, radius);
-    this.expandStrokeBounds(end, radius);
+  private drawCurve(
+    start: Point,
+    control: Point,
+    end: Point,
+    startWidth: number,
+    endWidth: number,
+  ): void {
+    const maxRadius = Math.max(startWidth, endWidth) / 2;
+    this.expandStrokeBounds(start, maxRadius);
+    this.expandStrokeBounds(control, maxRadius);
+    this.expandStrokeBounds(end, maxRadius);
     this.withToolComposite(() => {
-      this.paintCtx.beginPath();
-      this.paintCtx.moveTo(start.x, start.y);
-      this.paintCtx.quadraticCurveTo(control.x, control.y, end.x, end.y);
       this.paintCtx.strokeStyle =
         this.activeTool === "eraser" ? "#000000" : this.color;
-      this.paintCtx.lineWidth = this.brushSize;
       this.paintCtx.lineCap = "round";
       this.paintCtx.lineJoin = "round";
-      this.paintCtx.stroke();
+
+      const widthDiff = Math.abs(endWidth - startWidth);
+      if (widthDiff <= 0.5) {
+        this.paintCtx.beginPath();
+        this.paintCtx.moveTo(start.x, start.y);
+        this.paintCtx.quadraticCurveTo(control.x, control.y, end.x, end.y);
+        this.paintCtx.lineWidth = (startWidth + endWidth) / 2;
+        this.paintCtx.stroke();
+        return;
+      }
+
+      const d1 = Math.hypot(control.x - start.x, control.y - start.y);
+      const d2 = Math.hypot(end.x - control.x, end.y - control.y);
+      const approxLength = d1 + d2;
+      const steps = Math.min(
+        64,
+        Math.max(2, Math.ceil(Math.max(approxLength / 3, widthDiff * 2))),
+      );
+
+      let prevX = start.x;
+      let prevY = start.y;
+      for (let i = 1; i <= steps; i += 1) {
+        const t = i / steps;
+        const oneMinusT = 1 - t;
+        const x =
+          oneMinusT * oneMinusT * start.x +
+          2 * oneMinusT * t * control.x +
+          t * t * end.x;
+        const y =
+          oneMinusT * oneMinusT * start.y +
+          2 * oneMinusT * t * control.y +
+          t * t * end.y;
+        this.paintCtx.beginPath();
+        this.paintCtx.moveTo(prevX, prevY);
+        this.paintCtx.lineTo(x, y);
+        this.paintCtx.lineWidth = startWidth + (endWidth - startWidth) * t;
+        this.paintCtx.stroke();
+        prevX = x;
+        prevY = y;
+      }
     });
   }
 
-  private drawLine(start: Point, end: Point): void {
-    const radius = this.brushSize / 2;
-    this.expandStrokeBounds(start, radius);
-    this.expandStrokeBounds(end, radius);
+  private drawLine(
+    start: Point,
+    end: Point,
+    startWidth: number,
+    endWidth: number,
+  ): void {
+    const maxRadius = Math.max(startWidth, endWidth) / 2;
+    this.expandStrokeBounds(start, maxRadius);
+    this.expandStrokeBounds(end, maxRadius);
     this.withToolComposite(() => {
-      this.paintCtx.beginPath();
-      this.paintCtx.moveTo(start.x, start.y);
-      this.paintCtx.lineTo(end.x, end.y);
       this.paintCtx.strokeStyle =
         this.activeTool === "eraser" ? "#000000" : this.color;
-      this.paintCtx.lineWidth = this.brushSize;
       this.paintCtx.lineCap = "round";
       this.paintCtx.lineJoin = "round";
-      this.paintCtx.stroke();
+
+      const widthDiff = Math.abs(endWidth - startWidth);
+      if (widthDiff <= 0.5) {
+        this.paintCtx.beginPath();
+        this.paintCtx.moveTo(start.x, start.y);
+        this.paintCtx.lineTo(end.x, end.y);
+        this.paintCtx.lineWidth = (startWidth + endWidth) / 2;
+        this.paintCtx.stroke();
+        return;
+      }
+
+      const length = Math.hypot(end.x - start.x, end.y - start.y);
+      const steps = Math.min(
+        64,
+        Math.max(2, Math.ceil(Math.max(length / 3, widthDiff * 2))),
+      );
+
+      let prevX = start.x;
+      let prevY = start.y;
+      for (let i = 1; i <= steps; i += 1) {
+        const t = i / steps;
+        const x = start.x + (end.x - start.x) * t;
+        const y = start.y + (end.y - start.y) * t;
+        this.paintCtx.beginPath();
+        this.paintCtx.moveTo(prevX, prevY);
+        this.paintCtx.lineTo(x, y);
+        this.paintCtx.lineWidth = startWidth + (endWidth - startWidth) * t;
+        this.paintCtx.stroke();
+        prevX = x;
+        prevY = y;
+      }
     });
   }
 
@@ -903,16 +997,20 @@ export class ColoringCanvas {
     this.history.push({ rect, before, after });
   }
 
-  private releaseActivePointer(): void {
-    if (this.activePointerId !== null) {
-      try {
-        this.container.releasePointerCapture(this.activePointerId);
-      } catch {
-        // Ignore if pointer capture was not active or unsupported.
-      }
+  private releasePointerCaptureSafe(pointerId: number | null): void {
+    if (pointerId === null) {
+      return;
     }
-    this.activePointerId = null;
-    this.activePointerType = null;
+    try {
+      this.container.releasePointerCapture(pointerId);
+    } catch {
+      // Ignore if pointer capture was not active or unsupported.
+    }
+  }
+
+  private resetStrokeSessionState(): void {
+    this.pressureSmoother.reset();
+    this.lastStrokeWidth = this.brushSize;
     this.lastPoint = null;
     this.lastMidPoint = null;
     this.hasMoved = false;
@@ -922,21 +1020,33 @@ export class ColoringCanvas {
     this.fillExceededMoveThreshold = false;
   }
 
-  private isActivePointerEvent(event: PointerEvent): boolean {
-    return (
-      this.activePointerId === event.pointerId &&
-      this.activePointerType === event.pointerType
-    );
+  private releaseActivePointer(): void {
+    this.releasePointerCaptureSafe(this.pointerPolicy.getActivePointerId());
+    this.pointerPolicy.releaseActive();
+    this.resetStrokeSessionState();
+  }
+
+  private discardActiveStroke(previousPointerId: number | null): void {
+    this.releasePointerCaptureSafe(previousPointerId);
+    if (this.activeTool !== "fill") {
+      // Restore the pre-stroke snapshot without a CPU readback.
+      this.paintCtx.restore();
+      this.paintCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      this.paintCtx.drawImage(this.snapshotCtx.canvas, 0, 0);
+      this.paintCtx.save();
+      this.paintCtx.clip(this.silhouettePath);
+    }
+    this.resetStrokeSessionState();
   }
 
   private readonly handlePointerDown = (event: PointerEvent): void => {
     if (this.destroyed || !this.enabled) {
       return;
     }
-    if (event.pointerType === "mouse" && event.button !== 0) {
-      return;
-    }
-    if (this.activePointerId !== null) {
+
+    const previousPointerId = this.pointerPolicy.getActivePointerId();
+    const decision = this.pointerPolicy.onPointerDown(event);
+    if (decision === "ignore") {
       return;
     }
 
@@ -944,11 +1054,14 @@ export class ColoringCanvas {
       event.preventDefault();
     }
 
-    this.activePointerId = event.pointerId;
-    this.activePointerType = event.pointerType;
+    if (decision === "replace") {
+      this.discardActiveStroke(previousPointerId);
+    }
+
     this.activeTool = this.tool;
     this.resetStrokeBounds();
     this.strokePaintedInSession = false;
+    this.pressureSmoother.reset();
 
     try {
       this.container.setPointerCapture(event.pointerId);
@@ -961,6 +1074,9 @@ export class ColoringCanvas {
     if (this.activeTool === "fill") {
       this.fillStartPoint = point;
       this.fillExceededMoveThreshold = false;
+      if (decision === "replace") {
+        this.onChange?.();
+      }
       return;
     }
 
@@ -968,10 +1084,15 @@ export class ColoringCanvas {
     this.snapshotCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
     this.snapshotCtx.drawImage(this.paintCanvas, 0, 0);
 
+    const initialWidth = this.resolveStrokeWidth(
+      event.pointerType,
+      event.pressure,
+    );
+    this.lastStrokeWidth = initialWidth;
     this.lastPoint = point;
     this.lastMidPoint = point;
     this.hasMoved = false;
-    this.drawDot(point);
+    this.drawDot(point, initialWidth);
 
     if (this.paintedPixelCount === 0 && this.activeTool === "brush") {
       const dotRect = clampHistoryRect(
@@ -1007,7 +1128,7 @@ export class ColoringCanvas {
     if (
       this.destroyed ||
       !this.enabled ||
-      !this.isActivePointerEvent(event)
+      !this.pointerPolicy.isActive(event)
     ) {
       return;
     }
@@ -1076,8 +1197,22 @@ export class ColoringCanvas {
         x: (this.lastPoint.x + nextPoint.x) / 2,
         y: (this.lastPoint.y + nextPoint.y) / 2,
       };
+      const samplePressure =
+        sample.pressure > 0 ? sample.pressure : event.pressure;
+      const nextWidth = this.resolveStrokeWidth(
+        event.pointerType,
+        samplePressure,
+      );
 
-      this.drawCurve(this.lastMidPoint, this.lastPoint, midPoint);
+      this.drawCurve(
+        this.lastMidPoint,
+        this.lastPoint,
+        midPoint,
+        this.lastStrokeWidth,
+        nextWidth,
+      );
+      this.lastStrokeWidth = nextWidth;
+
       if (
         this.paintedPixelCount === 0 &&
         !this.strokePaintedInSession &&
@@ -1110,10 +1245,13 @@ export class ColoringCanvas {
     if (
       this.destroyed ||
       !this.enabled ||
-      !this.isActivePointerEvent(event)
+      !this.pointerPolicy.isActive(event)
     ) {
       return;
     }
+
+    const pointerId = this.pointerPolicy.getActivePointerId();
+    this.pointerPolicy.onPointerUp(event);
 
     if (this.activeTool === "fill") {
       const upPoint = this.toCanvasPoint(event.clientX, event.clientY);
@@ -1124,7 +1262,8 @@ export class ColoringCanvas {
         const dy = upPoint.y - start.y;
         movedTooFar = dx * dx + dy * dy >= FILL_MAX_MOVE_PX * FILL_MAX_MOVE_PX;
       }
-      this.releaseActivePointer();
+      this.releasePointerCaptureSafe(pointerId);
+      this.resetStrokeSessionState();
       if (!movedTooFar) {
         this.fillAt(upPoint.x, upPoint.y);
       }
@@ -1132,11 +1271,17 @@ export class ColoringCanvas {
     }
 
     if (this.hasMoved && this.lastPoint && this.lastMidPoint) {
-      this.drawLine(this.lastMidPoint, this.lastPoint);
+      this.drawLine(
+        this.lastMidPoint,
+        this.lastPoint,
+        this.lastStrokeWidth,
+        this.lastStrokeWidth,
+      );
     }
 
     this.commitStroke();
-    this.releaseActivePointer();
+    this.releasePointerCaptureSafe(pointerId);
+    this.resetStrokeSessionState();
     this.onChange?.();
   };
 
@@ -1146,17 +1291,22 @@ export class ColoringCanvas {
     }
     this.lastProcessedEvent = event;
 
-    if (this.destroyed || !this.isActivePointerEvent(event)) {
+    if (this.destroyed || !this.pointerPolicy.isActive(event)) {
       return;
     }
 
+    const pointerId = this.pointerPolicy.getActivePointerId();
+    this.pointerPolicy.onPointerCancel(event);
+
     if (this.activeTool === "fill") {
-      this.releaseActivePointer();
+      this.releasePointerCaptureSafe(pointerId);
+      this.resetStrokeSessionState();
       return;
     }
 
     this.commitStroke();
-    this.releaseActivePointer();
+    this.releasePointerCaptureSafe(pointerId);
+    this.resetStrokeSessionState();
     this.onChange?.();
   };
 }

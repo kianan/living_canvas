@@ -1,4 +1,5 @@
 import type { CanvasTool, ColoringCanvas } from "./canvas/ColoringCanvas";
+import { isPalmTouch } from "./canvas/pointerPolicy";
 import {
   createBrushIcon,
   createClearIcon,
@@ -73,6 +74,62 @@ export function buildToolbar(
   const panel = document.createElement("aside");
   panel.className = "toolbar-panel";
   panel.setAttribute("aria-label", "Coloring controls");
+
+  let lastButtonPointer: {
+    button: HTMLButtonElement;
+    pointerType: string;
+    isPalm: boolean;
+  } | null = null;
+
+  panel.addEventListener(
+    "pointerdown",
+    (event: PointerEvent) => {
+      const button =
+        event.target instanceof Element
+          ? event.target.closest("button")
+          : null;
+      lastButtonPointer = button
+        ? {
+            button,
+            pointerType: event.pointerType,
+            isPalm: isPalmTouch(event),
+          }
+        : null;
+    },
+    { capture: true },
+  );
+
+  panel.addEventListener(
+    "pointercancel",
+    () => {
+      lastButtonPointer = null;
+    },
+    { capture: true },
+  );
+
+  panel.addEventListener(
+    "click",
+    (event: MouseEvent) => {
+      const button =
+        event.target instanceof Element
+          ? event.target.closest("button")
+          : null;
+      const pointer = lastButtonPointer;
+      lastButtonPointer = null;
+      if (!button) {
+        return;
+      }
+      if (
+        pointer &&
+        pointer.button === button &&
+        (pointer.pointerType === "pen" || pointer.isPalm)
+      ) {
+        return;
+      }
+      canvas.clearPenCooldown();
+    },
+    { capture: true },
+  );
 
   const toolbar = document.createElement("div");
   toolbar.className = "toolbar";
