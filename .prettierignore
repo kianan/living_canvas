@@ -1,4 +1,5 @@
 dist
+dist-cloud
 package-lock.json
 test-results/
 playwright-report/

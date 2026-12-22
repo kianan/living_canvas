@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const BASE_URL = "http://localhost:4273";
+const CLOUD_BASE_URL = "http://localhost:4274";
 
 export default defineConfig({
   testDir: "e2e",
@@ -12,16 +13,38 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      testIgnore: "**/cloud/*.spec.ts",
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "ipad",
+      testIgnore: "**/cloud/*.spec.ts",
       use: { ...devices["iPad Pro 11"] },
     },
+    {
+      name: "cloud",
+      testMatch: "**/cloud/*.spec.ts",
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: CLOUD_BASE_URL,
+      },
+    },
   ],
-  webServer: {
-    command: "npm run build && npm run preview -- --port 4273 --strictPort",
-    url: BASE_URL,
-    reuseExistingServer: false,
-  },
+  webServer: [
+    {
+      command: "npm run build && npm run preview -- --port 4273 --strictPort",
+      url: BASE_URL,
+      reuseExistingServer: false,
+    },
+    {
+      command:
+        "npm run build -- --outDir dist-cloud && npm run preview -- --outDir dist-cloud --port 4274 --strictPort",
+      url: CLOUD_BASE_URL,
+      reuseExistingServer: false,
+      env: {
+        VITE_TRANSPORT: "cloud",
+        LC_FAKE_API: "1",
+      },
+    },
+  ],
 });
