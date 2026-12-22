@@ -222,11 +222,13 @@ export class CloudTransport implements DrawingTransport {
     const rawUrl: unknown =
       this.supabaseUrlOverride !== undefined
         ? this.supabaseUrlOverride
-        : import.meta.env.VITE_SUPABASE_URL;
+        : (readNonEmptyString(import.meta.env.VITE_SUPABASE_URL) ??
+          import.meta.env.NEXT_PUBLIC_SUPABASE_URL);
     const rawKey: unknown =
       this.supabasePublishableKeyOverride !== undefined
         ? this.supabasePublishableKeyOverride
-        : import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+        : (readNonEmptyString(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) ??
+          import.meta.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY);
 
     const url = readNonEmptyString(rawUrl);
     const key = readNonEmptyString(rawKey);
