@@ -35,6 +35,7 @@ export async function loadTheme(name: string): Promise<ThemeManifest> {
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(
       `Failed to load theme "${name}": failed to fetch ${url} (${reason})`,
+      { cause: error },
     );
   }
 
@@ -62,9 +63,10 @@ export async function loadTheme(name: string): Promise<ThemeManifest> {
     } else {
       data = (await response.json()) as unknown;
     }
-  } catch {
+  } catch (error) {
     throw new Error(
       `Failed to load theme "${name}": response is not valid JSON`,
+      { cause: error },
     );
   }
 
