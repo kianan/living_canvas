@@ -230,3 +230,24 @@ export function createCheckIcon(): SVGSVGElement {
   });
   return svg;
 }
+
+export function createBubbleIcon(): SVGSVGElement {
+  const svg = createIconRoot("goodbye-bubble-svg");
+  const outer = document.createElementNS(SVG_NS, "circle");
+  outer.setAttribute("cx", "12");
+  outer.setAttribute("cy", "12");
+  outer.setAttribute("r", "9.5");
+  outer.setAttribute("fill", "rgba(255, 255, 255, 0.5)");
+  outer.setAttribute("stroke", "rgba(2, 132, 199, 0.6)");
+  outer.setAttribute("stroke-width", "1.6");
+  svg.append(outer);
+
+  const highlight = document.createElementNS(SVG_NS, "path");
+  highlight.setAttribute("d", "M8.2 9.2a4.6 4.6 0 0 1 3.6-2.4");
+  highlight.setAttribute("stroke", "rgba(255, 255, 255, 0.95)");
+  highlight.setAttribute("stroke-width", "2");
+  highlight.setAttribute("stroke-linecap", "round");
+  svg.append(highlight);
+
+  return svg;
+}

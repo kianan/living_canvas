@@ -43,6 +43,9 @@ export interface ExportPngOptions {
 
 export interface ColoringCanvasOptions {
   readonly onChange?: () => void;
+  readonly onStrokeStart?: () => void;
+  readonly onStrokeEnd?: () => void;
+  readonly onPaintCommit?: () => void;
 }
 
 export interface ParsedTemplateSvg {
@@ -182,10 +185,23 @@ function loadImage(src: string): Promise<HTMLImageElement> {
       resolve(img);
     };
     img.onerror = () => {
-      reject(new Error("Failed to load template outline image"));
+      reject(new Error("Failed to load image"));
     };
     img.src = src;
   });
+}
+
+function pngDataUrlToArrayBuffer(dataUrl: string): ArrayBuffer | null {
+  const prefix = "data:image/png;base64,";
+  if (!dataUrl.startsWith(prefix)) {
+    return null;
+  }
+  const binary = atob(dataUrl.slice(prefix.length));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
 }
 
 export class ColoringCanvas {
@@ -200,6 +216,9 @@ export class ColoringCanvas {
   private readonly snapshotCtx: CanvasRenderingContext2D;
   private readonly history = new History<ImageData>();
   private readonly onChange?: () => void;
+  private readonly onStrokeStart?: () => void;
+  private readonly onStrokeEnd?: () => void;
+  private readonly onPaintCommit?: () => void;
 
   private silhouettePath: Path2D;
   private readyPromise: Promise<void>;
@@ -238,6 +257,9 @@ export class ColoringCanvas {
     this.silhouettePath = new Path2D(parsed.silhouettePathData);
     this.container = container;
     this.onChange = options.onChange;
+    this.onStrokeStart = options.onStrokeStart;
+    this.onStrokeEnd = options.onStrokeEnd;
+    this.onPaintCommit = options.onPaintCommit;
 
     const paper = createLayerCanvas("paper");
     const paint = createLayerCanvas("paint");
@@ -363,6 +385,73 @@ export class ColoringCanvas {
     return previewCanvas.toDataURL("image/png");
   }
 
+  public async exportPaintPng(): Promise<ArrayBuffer | null> {
+    if (this.destroyed || this.isEmpty()) {
+      return null;
+    }
+    const blob = await new Promise<Blob | null>((resolve) => {
+      this.paintCanvas.toBlob((result) => resolve(result), "image/png");
+    });
+    if (!blob) {
+      return null;
+    }
+    return blob.arrayBuffer();
+  }
+
+  public exportPaintPngSync(): ArrayBuffer | null {
+    if (this.destroyed || this.isEmpty()) {
+      return null;
+    }
+    try {
+      return pngDataUrlToArrayBuffer(this.paintCanvas.toDataURL("image/png"));
+    } catch {
+      return null;
+    }
+  }
+
+  public async restorePaintPng(png: ArrayBuffer): Promise<boolean> {
+    if (this.destroyed || png.byteLength === 0) {
+      return false;
+    }
+    const blob = new Blob([png], { type: "image/png" });
+    const url = URL.createObjectURL(blob);
+    let img: HTMLImageElement;
+    try {
+      img = await loadImage(url);
+    } catch {
+      return false;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+
+    if (this.destroyed) {
+      return false;
+    }
+
+    this.releaseActivePointer();
+    this.paintCtx.restore();
+    this.paintCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    this.paintCtx.save();
+    this.paintCtx.clip(this.silhouettePath);
+    this.paintCtx.drawImage(img, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+
+    const { data } = this.paintCtx.getImageData(
+      0,
+      0,
+      CANVAS_SIZE,
+      CANVAS_SIZE,
+    );
+    this.paintedPixelCount = countNonZeroAlpha(data);
+    this.strokePaintedInSession = false;
+    this.history.clear();
+    this.onChange?.();
+    return true;
+  }
+
+  public isStrokeInProgress(): boolean {
+    return this.pointerPolicy.hasActivePointer();
+  }
+
   public setColor(hex: string): void {
     const trimmed = hex.trim();
     if (trimmed.length > 0) {
@@ -392,13 +481,15 @@ export class ColoringCanvas {
     this.enabled = enabled;
     if (!enabled && this.pointerPolicy.hasActivePointer()) {
       const wasStroke = this.activeTool !== "fill";
-      if (wasStroke) {
-        this.commitStroke();
-      }
+      const committed = wasStroke ? this.commitStroke() : false;
       this.releaseActivePointer();
       if (wasStroke) {
         this.onChange?.();
       }
+      if (committed) {
+        this.onPaintCommit?.();
+      }
+      this.onStrokeEnd?.();
     }
   }
 
@@ -434,6 +525,7 @@ export class ColoringCanvas {
       this.paintedPixelCount + (beforeCount - afterCount),
     );
     this.onChange?.();
+    this.onPaintCommit?.();
   }
 
   public redo(): void {
@@ -456,6 +548,7 @@ export class ColoringCanvas {
       this.paintedPixelCount + (afterCount - beforeCount),
     );
     this.onChange?.();
+    this.onPaintCommit?.();
   }
 
   public resetHistory(): void {
@@ -469,6 +562,7 @@ export class ColoringCanvas {
       this.releaseActivePointer();
     }
 
+    let hadPixels = false;
     if (this.paintedPixelCount > 0 || hadActiveStroke) {
       const fullData = this.paintCtx.getImageData(
         0,
@@ -478,6 +572,7 @@ export class ColoringCanvas {
       ).data;
       const bounds = alphaBounds(fullData, CANVAS_SIZE, CANVAS_SIZE);
       if (bounds !== null) {
+        hadPixels = true;
         const rect = {
           x: bounds.minX,
           y: bounds.minY,
@@ -502,6 +597,9 @@ export class ColoringCanvas {
     this.paintedPixelCount = 0;
     this.strokePaintedInSession = false;
     this.onChange?.();
+    if (hadPixels) {
+      this.onPaintCommit?.();
+    }
   }
 
   public isEmpty(): boolean {
@@ -627,6 +725,7 @@ export class ColoringCanvas {
     );
     this.history.push({ rect, before, after });
     this.onChange?.();
+    this.onPaintCommit?.();
     return true;
   }
 
@@ -956,7 +1055,7 @@ export class ColoringCanvas {
     });
   }
 
-  private commitStroke(): void {
+  private commitStroke(): boolean {
     const rect = clampHistoryRect(
       this.strokeMinX,
       this.strokeMinY,
@@ -969,7 +1068,7 @@ export class ColoringCanvas {
     this.strokePaintedInSession = false;
 
     if (!rect) {
-      return;
+      return false;
     }
 
     const before = this.snapshotCtx.getImageData(
@@ -987,7 +1086,7 @@ export class ColoringCanvas {
 
     const diff = diffPixelBuffers(before.data, after.data);
     if (!diff.changed) {
-      return;
+      return false;
     }
 
     this.paintedPixelCount = Math.max(
@@ -995,6 +1094,7 @@ export class ColoringCanvas {
       this.paintedPixelCount + (diff.afterNonZero - diff.beforeNonZero),
     );
     this.history.push({ rect, before, after });
+    return true;
   }
 
   private releasePointerCaptureSafe(pointerId: number | null): void {
@@ -1058,6 +1158,7 @@ export class ColoringCanvas {
       this.discardActiveStroke(previousPointerId);
     }
 
+    this.onStrokeStart?.();
     this.activeTool = this.tool;
     this.resetStrokeBounds();
     this.strokePaintedInSession = false;
@@ -1267,6 +1368,7 @@ export class ColoringCanvas {
       if (!movedTooFar) {
         this.fillAt(upPoint.x, upPoint.y);
       }
+      this.onStrokeEnd?.();
       return;
     }
 
@@ -1279,10 +1381,14 @@ export class ColoringCanvas {
       );
     }
 
-    this.commitStroke();
+    const committed = this.commitStroke();
     this.releasePointerCaptureSafe(pointerId);
     this.resetStrokeSessionState();
     this.onChange?.();
+    if (committed) {
+      this.onPaintCommit?.();
+    }
+    this.onStrokeEnd?.();
   };
 
   private readonly handlePointerCancel = (event: PointerEvent): void => {
@@ -1301,12 +1407,17 @@ export class ColoringCanvas {
     if (this.activeTool === "fill") {
       this.releasePointerCaptureSafe(pointerId);
       this.resetStrokeSessionState();
+      this.onStrokeEnd?.();
       return;
     }
 
-    this.commitStroke();
+    const committed = this.commitStroke();
     this.releasePointerCaptureSafe(pointerId);
     this.resetStrokeSessionState();
     this.onChange?.();
+    if (committed) {
+      this.onPaintCommit?.();
+    }
+    this.onStrokeEnd?.();
   };
 }

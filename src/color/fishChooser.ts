@@ -18,10 +18,17 @@ export interface LoadedTemplate {
   readonly outlineDataUrl: string;
 }
 
+export interface RestoredFishDraft {
+  readonly templateId: string;
+  readonly drawingId: string;
+  readonly png: ArrayBuffer;
+}
+
 interface FishDraft {
   drawingId: string;
   paint: PaintSnapshot | null;
   previewDataUrl: string | null;
+  pendingPng: ArrayBuffer | null;
 }
 
 type ChooserMode = "modal" | "after-send";
@@ -35,9 +42,10 @@ export interface FishChooserOptions {
   readonly initialTemplateId: string;
   readonly initialSvgString: string;
   readonly allTemplateIds: readonly string[];
+  readonly restoredDrafts?: readonly RestoredFishDraft[];
   readonly isLocked: () => boolean;
-  readonly onBeforeSwitch?: () => void;
-  readonly onAfterSwitch?: () => void;
+  readonly onBeforeSwitch?: () => Promise<void> | void;
+  readonly onAfterSwitch?: (templateId: string) => void;
 }
 
 export interface FishChooserController {
@@ -60,6 +68,41 @@ function createPreviewLayer(src: string, className: string): HTMLImageElement {
   return img;
 }
 
+async function decodePngPreviewDataUrl(
+  png: ArrayBuffer,
+  size: number = 256,
+): Promise<string | null> {
+  if (png.byteLength === 0) {
+    return null;
+  }
+  const blob = new Blob([png], { type: "image/png" });
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Failed to decode draft preview"));
+      el.src = url;
+    });
+    const previewSize = Math.max(1, Math.floor(size));
+    const previewCanvas = document.createElement("canvas");
+    previewCanvas.width = previewSize;
+    previewCanvas.height = previewSize;
+    const ctx = previewCanvas.getContext("2d");
+    if (!ctx) {
+      return null;
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, 0, 0, previewSize, previewSize);
+    return previewCanvas.toDataURL("image/png");
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export function createFishChooser({
   app,
   canvasArea,
@@ -69,6 +112,7 @@ export function createFishChooser({
   initialTemplateId,
   initialSvgString,
   allTemplateIds,
+  restoredDrafts = [],
   isLocked,
   onBeforeSwitch,
   onAfterSwitch,
@@ -97,11 +141,34 @@ export function createFishChooser({
         drawingId: newId(),
         paint: null,
         previewDataUrl: null,
+        pendingPng: null,
       };
       drafts.set(templateId, draft);
     }
     return draft;
   };
+
+  for (const restored of restoredDrafts) {
+    const isInitial = restored.templateId === initialTemplate.id;
+    const draft: FishDraft = {
+      drawingId: restored.drawingId,
+      paint: null,
+      previewDataUrl: null,
+      pendingPng: isInitial ? null : restored.png,
+    };
+    drafts.set(restored.templateId, draft);
+    if (!isInitial) {
+      void decodePngPreviewDataUrl(restored.png).then((previewDataUrl) => {
+        if (
+          previewDataUrl &&
+          draft.pendingPng === restored.png &&
+          draft.previewDataUrl === null
+        ) {
+          draft.previewDataUrl = previewDataUrl;
+        }
+      });
+    }
+  }
 
   getDraft(initialTemplate.id);
 
@@ -176,14 +243,22 @@ export function createFishChooser({
     switching = true;
     try {
       syncCurrentDraft(true);
-      onBeforeSwitch?.();
+      await onBeforeSwitch?.();
       currentTemplateId = target.id;
       const targetDraft = getDraft(target.id);
-      await canvas.setTemplate(target.svgString, targetDraft.paint);
+      if (targetDraft.pendingPng !== null) {
+        const pendingPng = targetDraft.pendingPng;
+        targetDraft.pendingPng = null;
+        await canvas.setTemplate(target.svgString, null);
+        await canvas.restorePaintPng(pendingPng);
+        targetDraft.previewDataUrl = canvas.exportPaintPreviewDataUrl();
+      } else {
+        await canvas.setTemplate(target.svgString, targetDraft.paint);
+      }
     } finally {
       switching = false;
       closeChooser(true);
-      onAfterSwitch?.();
+      onAfterSwitch?.(currentTemplateId);
     }
   };
 
@@ -343,7 +418,7 @@ export function createFishChooser({
   });
 
   // Load the remaining templates in the background after the first template is ready.
-  const remainingIds = allTemplateIds.slice(1);
+  const remainingIds = allTemplateIds.filter((id) => id !== initialTemplate.id);
   if (remainingIds.length > 0) {
     void Promise.allSettled(
       remainingIds.map(async (id): Promise<LoadedTemplate> => {
@@ -370,6 +445,10 @@ export function createFishChooser({
         }
       }
 
+      templates.sort(
+        (a, b) => allTemplateIds.indexOf(a.id) - allTemplateIds.indexOf(b.id),
+      );
+
       extraTemplatesSettled = true;
       if (templates.length <= 1) {
         button?.remove();
@@ -389,6 +468,7 @@ export function createFishChooser({
       draft.drawingId = newId();
       draft.paint = null;
       draft.previewDataUrl = null;
+      draft.pendingPng = null;
     },
     openAfterSend: () => {
       openChooser("after-send");
@@ -407,8 +487,9 @@ export function createFishChooser({
       const draft = getDraft(templateId);
       draft.paint = null;
       draft.previewDataUrl = null;
+      draft.pendingPng = null;
       await canvas.setTemplate(svgString, null);
-      onAfterSwitch?.();
+      onAfterSwitch?.(currentTemplateId);
     },
   };
 }
