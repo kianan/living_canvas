@@ -142,6 +142,59 @@ async function readJoinUrl(displayPage: Page): Promise<string> {
   return joinUrl;
 }
 
+async function hasSavedDraft(
+  page: Page,
+  sessionId: string,
+  templateId: string,
+): Promise<boolean> {
+  return page.evaluate(
+    ({ sid, tid }) =>
+      new Promise<boolean>((resolve) => {
+        const req = indexedDB.open("living-canvas-drafts");
+        req.onerror = () => resolve(false);
+        req.onblocked = () => resolve(false);
+        req.onsuccess = () => {
+          const db = req.result;
+          if (
+            !db.objectStoreNames.contains("drafts") ||
+            !db.objectStoreNames.contains("tanks")
+          ) {
+            db.close();
+            resolve(false);
+            return;
+          }
+          let hasDraftBytes = false;
+          let hasActiveTemplate = false;
+          const tx = db.transaction(["drafts", "tanks"], "readonly");
+          const draftReq = tx.objectStore("drafts").get(`${sid}:${tid}`);
+          draftReq.onsuccess = () => {
+            const row = draftReq.result as { png?: unknown } | undefined;
+            hasDraftBytes =
+              row?.png instanceof ArrayBuffer && row.png.byteLength > 0;
+          };
+          const tankReq = tx.objectStore("tanks").get(sid);
+          tankReq.onsuccess = () => {
+            const row = tankReq.result as { templateId?: unknown } | undefined;
+            hasActiveTemplate = row?.templateId === tid;
+          };
+          tx.oncomplete = () => {
+            db.close();
+            resolve(hasDraftBytes && hasActiveTemplate);
+          };
+          tx.onerror = () => {
+            db.close();
+            resolve(false);
+          };
+          tx.onabort = () => {
+            db.close();
+            resolve(false);
+          };
+        };
+      }),
+    { sid: sessionId, tid: templateId },
+  );
+}
+
 async function installObjectUrlSpy(page: Page): Promise<void> {
   await page.evaluate(() => {
     const win = window as UrlTrackWindow;
@@ -183,8 +236,12 @@ test("AC2: paint, wait, reload keeps sampled paint with Send enabled and Undo em
   await expect(page.getByTestId("send")).toBeEnabled();
   await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeEnabled();
 
-  // Wait past the 1s debounce so the draft is persisted to IndexedDB.
-  await page.waitForTimeout(1_300);
+  // Wait for the 1s debounced save to finish persisting the draft to IndexedDB.
+  await expect
+    .poll(() => hasSavedDraft(page, SESSION_AC2, "fish-basic"), {
+      timeout: 5_000,
+    })
+    .toBe(true);
 
   await page.reload();
   await expect(page.getByTestId("canvas")).toBeVisible();
@@ -231,7 +288,11 @@ test("AC3: paint fish 2, reload reopens fish 2 with its paint", async ({
   const paintedBefore = await samplePaint(page, 560, 480);
   expect(paintedBefore).toEqual([34, 197, 94, 255]);
 
-  await page.waitForTimeout(1_300);
+  await expect
+    .poll(() => hasSavedDraft(page, SESSION_AC3, "fish-puffer"), {
+      timeout: 5_000,
+    })
+    .toBe(true);
 
   await page.reload();
   await expect(page.getByTestId("canvas")).toBeVisible();
@@ -271,7 +332,11 @@ test("AC4: send then reload is empty, and another tank id starts empty", async (
     { x: 520, y: 460 },
     { x: 620, y: 460 },
   ]);
-  await page.waitForTimeout(1_300);
+  await expect
+    .poll(() => hasSavedDraft(page, SESSION_AC4_A, "fish-basic"), {
+      timeout: 5_000,
+    })
+    .toBe(true);
 
   await page.getByTestId("send").click();
   await expect(page.getByTestId("sent")).toBeVisible();
@@ -290,7 +355,11 @@ test("AC4: send then reload is empty, and another tank id starts empty", async (
     { x: 520, y: 460 },
     { x: 620, y: 460 },
   ]);
-  await page.waitForTimeout(1_300);
+  await expect
+    .poll(() => hasSavedDraft(page, SESSION_AC4_A, "fish-basic"), {
+      timeout: 5_000,
+    })
+    .toBe(true);
 
   await page.goto(`/color/?s=${SESSION_AC4_B}&test=1`);
   await expect(page.getByTestId("canvas")).toBeVisible();

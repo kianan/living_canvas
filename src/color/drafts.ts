@@ -7,6 +7,7 @@ export const DRAFT_DEBOUNCE_MS = 1_000;
 const DB_VERSION = 1;
 const DRAFTS_STORE = "drafts";
 const TANKS_STORE = "tanks";
+const RELAXED_TX = { durability: "relaxed" } as const;
 
 export interface FishDraftRecord {
   readonly sessionId: string;
@@ -170,7 +171,7 @@ export class DraftStore {
         updatedAt: input.updatedAt ?? this.now(),
       };
       const db = this.openDbInstance ?? (await this.getDb());
-      const tx = db.transaction(DRAFTS_STORE, "readwrite");
+      const tx = db.transaction(DRAFTS_STORE, "readwrite", RELAXED_TX);
       const putPromise = tx.store.put(record);
       await Promise.all([putPromise, tx.done]);
     } catch {
@@ -233,7 +234,7 @@ export class DraftStore {
         updatedAt: updatedAt ?? this.now(),
       };
       const db = this.openDbInstance ?? (await this.getDb());
-      const tx = db.transaction(TANKS_STORE, "readwrite");
+      const tx = db.transaction(TANKS_STORE, "readwrite", RELAXED_TX);
       const putPromise = tx.store.put(record);
       await Promise.all([putPromise, tx.done]);
     } catch {
@@ -244,7 +245,7 @@ export class DraftStore {
   async deleteDraft(sessionId: string, templateId: string): Promise<void> {
     try {
       const db = this.openDbInstance ?? (await this.getDb());
-      const tx = db.transaction(DRAFTS_STORE, "readwrite");
+      const tx = db.transaction(DRAFTS_STORE, "readwrite", RELAXED_TX);
       const deletePromise = tx.store.delete(draftKey(sessionId, templateId));
       await Promise.all([deletePromise, tx.done]);
     } catch {
@@ -256,7 +257,11 @@ export class DraftStore {
     try {
       const cutoff = this.now() - maxAgeMs;
       const db = this.openDbInstance ?? (await this.getDb());
-      const tx = db.transaction([DRAFTS_STORE, TANKS_STORE], "readwrite");
+      const tx = db.transaction(
+        [DRAFTS_STORE, TANKS_STORE],
+        "readwrite",
+        RELAXED_TX,
+      );
       const range = IDBKeyRange.upperBound(cutoff, true);
 
       const draftsStore = tx.objectStore(DRAFTS_STORE);
@@ -386,9 +391,11 @@ export function createDraftAutoSaver({
 
     const saveTask = (async (): Promise<void> => {
       try {
+        let persisted = false;
         if (empty) {
           await store.deleteDraft(sessionId, templateId);
           savedTemplateIds.delete(templateId);
+          persisted = true;
         } else {
           const png = await exportPaintPng();
           if (png && !isStrokeInProgress() && changeVersion === version) {
@@ -402,9 +409,10 @@ export function createDraftAutoSaver({
               store.saveActiveTemplate(sessionId, templateId),
             ]);
             savedTemplateIds.add(templateId);
+            persisted = true;
           }
         }
-        if (changeVersion === version) {
+        if (persisted && changeVersion === version) {
           dirty = false;
         }
       } catch {

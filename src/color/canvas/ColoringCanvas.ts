@@ -415,37 +415,35 @@ export class ColoringCanvas {
     }
     const blob = new Blob([png], { type: "image/png" });
     const url = URL.createObjectURL(blob);
-    let img: HTMLImageElement;
     try {
-      img = await loadImage(url);
+      const img = await loadImage(url);
+      if (this.destroyed) {
+        return false;
+      }
+
+      this.releaseActivePointer();
+      this.paintCtx.restore();
+      this.paintCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      this.paintCtx.save();
+      this.paintCtx.clip(this.silhouettePath);
+      this.paintCtx.drawImage(img, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+
+      const { data } = this.paintCtx.getImageData(
+        0,
+        0,
+        CANVAS_SIZE,
+        CANVAS_SIZE,
+      );
+      this.paintedPixelCount = countNonZeroAlpha(data);
+      this.strokePaintedInSession = false;
+      this.history.clear();
+      this.onChange?.();
+      return true;
     } catch {
       return false;
     } finally {
       URL.revokeObjectURL(url);
     }
-
-    if (this.destroyed) {
-      return false;
-    }
-
-    this.releaseActivePointer();
-    this.paintCtx.restore();
-    this.paintCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-    this.paintCtx.save();
-    this.paintCtx.clip(this.silhouettePath);
-    this.paintCtx.drawImage(img, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
-
-    const { data } = this.paintCtx.getImageData(
-      0,
-      0,
-      CANVAS_SIZE,
-      CANVAS_SIZE,
-    );
-    this.paintedPixelCount = countNonZeroAlpha(data);
-    this.strokePaintedInSession = false;
-    this.history.clear();
-    this.onChange?.();
-    return true;
   }
 
   public isStrokeInProgress(): boolean {
