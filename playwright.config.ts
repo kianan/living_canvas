@@ -38,7 +38,7 @@ export default defineConfig({
     },
     {
       command:
-        "npm run build -- --outDir dist-cloud && npm run preview -- --outDir dist-cloud --port 4274 --strictPort",
+        "npm run build -- --outDir dist-cloud --bypass-lock && npm run preview -- --outDir dist-cloud --port 4274 --strictPort --bypass-lock",
       url: CLOUD_BASE_URL,
       reuseExistingServer: false,
       env: {
