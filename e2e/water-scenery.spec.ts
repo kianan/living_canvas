@@ -578,16 +578,13 @@ test("AC5: clear() leaves the scenery intact and leaving the page frees everythi
   expect(afterClear.ids).toEqual([]);
   expect(afterClear.renderer).toEqual(baseline.renderer);
   // Seaweed sways all the time, so its measured edges move a little.
-  const nearly = (value: number | undefined) =>
-    expect.closeTo(value ?? Number.NaN, 1);
-  expect(afterClear.scenery).toEqual({
-    ...baseline.scenery,
-    seaweedFrontWidthFraction: nearly(
-      baseline.scenery?.seaweedFrontWidthFraction,
-    ),
-    seaweedLeftMaxFraction: nearly(baseline.scenery?.seaweedLeftMaxFraction),
-    seaweedRightMinFraction: nearly(baseline.scenery?.seaweedRightMinFraction),
+  const settled = (info: typeof baseline.scenery) => ({
+    ...info,
+    seaweedFrontWidthFraction: info?.seaweedFrontWidthFraction?.toFixed(1),
+    seaweedLeftMaxFraction: info?.seaweedLeftMaxFraction?.toFixed(1),
+    seaweedRightMinFraction: info?.seaweedRightMinFraction?.toFixed(1),
   });
+  expect(settled(afterClear.scenery)).toEqual(settled(baseline.scenery));
 
   // Scenery still renders and animates after clear().
   const canvas = page.getByTestId("aquarium-canvas");
