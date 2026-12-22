@@ -1,0 +1,48 @@
+import { z } from "zod";
+
+export const THEME_NAME_PATTERN = /^[a-z0-9-]+$/;
+
+const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+const idSchema = z
+  .string()
+  .regex(
+    THEME_NAME_PATTERN,
+    "must contain only lowercase letters, digits, and hyphens",
+  );
+
+const hexColorSchema = z
+  .string()
+  .regex(HEX_COLOR_PATTERN, "must be a valid hex color (e.g. #1a2b3c)");
+
+export const themeManifestSchema = z.object({
+  name: idSchema,
+  title: z.string().min(1),
+  background: z.object({
+    top: hexColorSchema,
+    bottom: hexColorSchema,
+  }),
+  maxOnScreen: z.number().int().positive(),
+  motion: z.string().min(1),
+  templates: z.array(idSchema).min(1),
+});
+
+export type ThemeManifest = z.infer<typeof themeManifestSchema>;
+
+export const templateMetaSchema = z.object({
+  facing: z.enum(["left", "right", "up", "down"]),
+  swimAxis: z.enum(["x", "y"]),
+  baseSize: z.number().positive(),
+  bend: z.number().min(0).max(1),
+});
+
+export type TemplateMeta = z.infer<typeof templateMetaSchema>;
+
+export interface Drawing {
+  id: string;
+  sessionId: string;
+  templateId: string;
+  imageUrl: string;
+  createdAt: string;
+  name?: string;
+}
