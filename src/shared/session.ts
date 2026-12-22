@@ -1,4 +1,4 @@
-import { newId } from "./id";
+import { newId } from "./id.js";
 
 export const SESSION_STORAGE_KEY = "lc.sessionId";
 

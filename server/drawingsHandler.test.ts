@@ -1,0 +1,666 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { newId } from "../src/shared/id.js";
+import type { Drawing } from "../src/shared/types.js";
+import { createDrawingsHandler } from "./drawingsHandler.js";
+import { createMemoryStore } from "./memoryStore.js";
+import type { DrawingStore, Notifier } from "./types.js";
+
+const BASE_URL = "https://example.test/api/drawings";
+const TWO_MB = 2 * 1024 * 1024;
+
+type StreamingRequestInit = RequestInit & { duplex: "half" };
+
+function makePng(
+  width: number,
+  height: number,
+  totalBytes = 67,
+): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(Math.max(33, totalBytes));
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(8, 13, false);
+  bytes.set([0x49, 0x48, 0x44, 0x52], 12);
+  view.setUint32(16, width, false);
+  view.setUint32(20, height, false);
+  bytes.set([8, 6, 0, 0, 0], 24);
+  return bytes;
+}
+
+function makePostRequest(options: {
+  sessionId?: string;
+  id?: string;
+  templateId?: string;
+  contentType?: string | null;
+  contentLength?: string;
+  body?: BodyInit | null;
+}): Request {
+  const params = new URLSearchParams();
+  if (options.sessionId !== undefined) {
+    params.set("s", options.sessionId);
+  }
+  if (options.id !== undefined) {
+    params.set("id", options.id);
+  }
+  if (options.templateId !== undefined) {
+    params.set("t", options.templateId);
+  }
+
+  const headers = new Headers();
+  if (options.contentType !== null) {
+    headers.set("Content-Type", options.contentType ?? "image/png");
+  }
+  if (options.contentLength !== undefined) {
+    headers.set("Content-Length", options.contentLength);
+  }
+
+  const url = `${BASE_URL}?${params.toString()}`;
+  const body = options.body === undefined ? makePng(64, 64) : options.body;
+
+  if (body instanceof ReadableStream) {
+    const init: StreamingRequestInit = {
+      method: "POST",
+      headers,
+      body,
+      duplex: "half",
+    };
+    return new Request(url, init);
+  }
+
+  return new Request(url, {
+    method: "POST",
+    headers,
+    body,
+  });
+}
+
+function makeChunkedPngStream(
+  width: number,
+  height: number,
+  totalBytes: number,
+  chunkSize = 64 * 1024,
+): ReadableStream<Uint8Array<ArrayBuffer>> {
+  const header = makePng(width, height, 33);
+  let sent = 0;
+
+  return new ReadableStream<Uint8Array<ArrayBuffer>>({
+    pull(controller) {
+      if (sent >= totalBytes) {
+        controller.close();
+        return;
+      }
+      const nextSize = Math.min(chunkSize, totalBytes - sent);
+      const chunk = new Uint8Array(nextSize);
+      if (sent === 0) {
+        chunk.set(header.subarray(0, Math.min(header.length, nextSize)), 0);
+      }
+      sent += nextSize;
+      controller.enqueue(chunk);
+    },
+  });
+}
+
+function createSpyNotifier(): {
+  notifier: Notifier;
+  calls: Array<{ sessionId: string; id: string }>;
+} {
+  const calls: Array<{ sessionId: string; id: string }> = [];
+  return {
+    calls,
+    notifier: {
+      async drawingAdded(sessionId: string, id: string): Promise<void> {
+        calls.push({ sessionId, id });
+      },
+    },
+  };
+}
+
+function expectStandardHeaders(response: Response): void {
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  response.headers.forEach((value, key) => {
+    expect(typeof value).toBe("string");
+    expect(key.toLowerCase().startsWith("access-control-")).toBe(false);
+  });
+}
+
+describe("createDrawingsHandler", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe("method and header rules", () => {
+    it("returns 405 with Allow header, no-store, and no CORS headers for unsupported methods", async () => {
+      const store = createMemoryStore();
+      const { notifier } = createSpyNotifier();
+      const handler = createDrawingsHandler({ store, notifier });
+
+      for (const method of ["PUT", "DELETE", "PATCH", "OPTIONS"]) {
+        const res = await handler(new Request(BASE_URL, { method }));
+        expect(res.status).toBe(405);
+        expectStandardHeaders(res);
+        const allow = res.headers.get("allow") ?? "";
+        expect(allow).toContain("GET");
+        expect(allow).toContain("POST");
+        const body = (await res.json()) as { error: string };
+        expect(typeof body.error).toBe("string");
+        expect(body.error.length).toBeGreaterThan(0);
+      }
+    });
+  });
+
+  describe("query parameter validation", () => {
+    it("rejects GET with missing or invalid session id", async () => {
+      const store = createMemoryStore();
+      const { notifier } = createSpyNotifier();
+      const handler = createDrawingsHandler({ store, notifier });
+
+      for (const url of [
+        BASE_URL,
+        `${BASE_URL}?s=not-a-uuid`,
+        `${BASE_URL}?s=../etc/passwd`,
+      ]) {
+        const res = await handler(new Request(url, { method: "GET" }));
+        expect(res.status).toBe(400);
+        expectStandardHeaders(res);
+        const body = (await res.json()) as { error: string };
+        expect(body.error).toBeTruthy();
+      }
+    });
+
+    it("rejects POST with missing or invalid s, id, or t (including t=../x and t > 40 chars)", async () => {
+      const store = createMemoryStore();
+      const { notifier } = createSpyNotifier();
+      const handler = createDrawingsHandler({ store, notifier });
+      const validSession = newId();
+      const validId = newId();
+
+      const invalidCases = [
+        { sessionId: undefined, id: validId, templateId: "fish-basic" },
+        { sessionId: "bad-session", id: validId, templateId: "fish-basic" },
+        { sessionId: validSession, id: undefined, templateId: "fish-basic" },
+        { sessionId: validSession, id: "bad-id", templateId: "fish-basic" },
+        { sessionId: validSession, id: validId, templateId: undefined },
+        { sessionId: validSession, id: validId, templateId: "" },
+        { sessionId: validSession, id: validId, templateId: "../x" },
+        { sessionId: validSession, id: validId, templateId: "FishBasic" },
+        { sessionId: validSession, id: validId, templateId: "fish_basic" },
+        { sessionId: validSession, id: validId, templateId: "a".repeat(41) },
+      ];
+
+      for (const params of invalidCases) {
+        const res = await handler(makePostRequest(params));
+        expect(res.status).toBe(400);
+        expectStandardHeaders(res);
+        const body = (await res.json()) as { error: string };
+        expect(body.error).toBeTruthy();
+      }
+
+      // Boundary: 40-character valid template id succeeds.
+      const okRes = await handler(
+        makePostRequest({
+          sessionId: validSession,
+          id: validId,
+          templateId: "a".repeat(40),
+        }),
+      );
+      expect(okRes.status).toBe(201);
+      expectStandardHeaders(okRes);
+    });
+  });
+
+  describe("content type, size, and PNG validation", () => {
+    it("returns 415 when Content-Type is missing or not image/png", async () => {
+      const store = createMemoryStore();
+      const { notifier } = createSpyNotifier();
+      const handler = createDrawingsHandler({ store, notifier });
+      const sessionId = newId();
+
+      for (const contentType of [
+        null,
+        "text/plain",
+        "image/jpeg",
+        "application/octet-stream",
+        "image/png+xml",
+      ]) {
+        const res = await handler(
+          makePostRequest({
+            sessionId,
+            id: newId(),
+            templateId: "fish-basic",
+            contentType,
+          }),
+        );
+        expect(res.status).toBe(415);
+        expectStandardHeaders(res);
+        const body = (await res.json()) as { error: string };
+        expect(body.error).toBeTruthy();
+      }
+    });
+
+    it("returns 413 for bodies over 2 MB, including missing or lying Content-Length", async () => {
+      const store = createMemoryStore();
+      const { notifier } = createSpyNotifier();
+      const handler = createDrawingsHandler({ store, notifier });
+      const sessionId = newId();
+
+      // 1. Accurate Content-Length > 2 MB
+      const overExact = await handler(
+        makePostRequest({
+          sessionId,
+          id: newId(),
+          templateId: "fish-basic",
+          contentLength: String(TWO_MB + 1),
+          body: makePng(64, 64, TWO_MB + 1),
+        }),
+      );
+      expect(overExact.status).toBe(413);
+      expectStandardHeaders(overExact);
+
+      // 2. Missing Content-Length (streamed body > 2 MB)
+      const missingLength = await handler(
+        makePostRequest({
+          sessionId,
+          id: newId(),
+          templateId: "fish-basic",
+          body: makeChunkedPngStream(64, 64, TWO_MB + 1),
+        }),
+      );
+      expect(missingLength.status).toBe(413);
+      expectStandardHeaders(missingLength);
+
+      // 3. Content-Length lying small (claims 100 bytes, actually > 2 MB)
+      const lyingSmall = await handler(
+        makePostRequest({
+          sessionId,
+          id: newId(),
+          templateId: "fish-basic",
+          contentLength: "100",
+          body: makeChunkedPngStream(64, 64, TWO_MB + 1),
+        }),
+      );
+      expect(lyingSmall.status).toBe(413);
+      expectStandardHeaders(lyingSmall);
+
+      // 4. Content-Length lying large (claims 5 MB on a tiny body)
+      const lyingLarge = await handler(
+        makePostRequest({
+          sessionId,
+          id: newId(),
+          templateId: "fish-basic",
+          contentLength: String(5 * 1024 * 1024),
+          body: makePng(64, 64),
+        }),
+      );
+      expect(lyingLarge.status).toBe(413);
+      expectStandardHeaders(lyingLarge);
+
+      // Boundary: exactly 2 MB succeeds.
+      const exactTwoMb = await handler(
+        makePostRequest({
+          sessionId,
+          id: newId(),
+          templateId: "fish-basic",
+          body: makePng(64, 64, TWO_MB),
+        }),
+      );
+      expect(exactTwoMb.status).toBe(201);
+      expectStandardHeaders(exactTwoMb);
+    });
+
+    it("returns 400 for a text file sent as image/png, empty body, 0-side PNG, or 5000x5000 PNG", async () => {
+      const store = createMemoryStore();
+      const { notifier } = createSpyNotifier();
+      const handler = createDrawingsHandler({ store, notifier });
+      const sessionId = newId();
+
+      const badBodies: Array<BodyInit | null> = [
+        new TextEncoder().encode("not a png at all, just text"),
+        new Uint8Array(0),
+        null,
+        makePng(0, 100),
+        makePng(100, 0),
+        makePng(5000, 5000),
+        makePng(2049, 10),
+        makePng(10, 2049),
+      ];
+
+      for (const body of badBodies) {
+        const res = await handler(
+          makePostRequest({
+            sessionId,
+            id: newId(),
+            templateId: "fish-basic",
+            contentType: "image/png",
+            body,
+          }),
+        );
+        expect(res.status).toBe(400);
+        expectStandardHeaders(res);
+        const json = (await res.json()) as { error: string };
+        expect(json.error).toBeTruthy();
+      }
+
+      // Boundary: 2048x2048 succeeds.
+      const maxValid = await handler(
+        makePostRequest({
+          sessionId,
+          id: newId(),
+          templateId: "fish-basic",
+          body: makePng(2048, 2048),
+        }),
+      );
+      expect(maxValid.status).toBe(201);
+      expectStandardHeaders(maxValid);
+    });
+  });
+
+  describe("idempotency and notifications", () => {
+    it("returns 201 then 200 for the same id, storing one drawing and sending one notification", async () => {
+      const store = createMemoryStore();
+      const { notifier, calls } = createSpyNotifier();
+      const handler = createDrawingsHandler({ store, notifier });
+      const sessionId = newId();
+      const drawingId = newId();
+
+      const firstRes = await handler(
+        makePostRequest({
+          sessionId,
+          id: drawingId,
+          templateId: "fish-basic",
+          body: makePng(128, 96),
+        }),
+      );
+      expect(firstRes.status).toBe(201);
+      expectStandardHeaders(firstRes);
+      const firstDrawing = (await firstRes.json()) as Drawing;
+      expect(firstDrawing.id).toBe(drawingId);
+      expect(firstDrawing.sessionId).toBe(sessionId);
+      expect(firstDrawing.templateId).toBe("fish-basic");
+      expect(firstDrawing.imageUrl.startsWith("data:image/png;base64,")).toBe(
+        true,
+      );
+      expect(new Date(firstDrawing.createdAt).toISOString()).toBe(
+        firstDrawing.createdAt,
+      );
+
+      const secondRes = await handler(
+        makePostRequest({
+          sessionId,
+          id: drawingId,
+          templateId: "fish-basic",
+          body: makePng(256, 256),
+        }),
+      );
+      expect(secondRes.status).toBe(200);
+      expectStandardHeaders(secondRes);
+      const secondDrawing = (await secondRes.json()) as Drawing;
+      expect(secondDrawing).toEqual(firstDrawing);
+
+      expect(await store.count(sessionId)).toBe(1);
+      expect(calls).toEqual([{ sessionId, id: drawingId }]);
+    });
+
+    it("still returns 201 when the notifier rejects or throws synchronously", async () => {
+      const sessionId = newId();
+
+      const rejectingStore = createMemoryStore();
+      const rejectingHandler = createDrawingsHandler({
+        store: rejectingStore,
+        notifier: {
+          async drawingAdded(): Promise<void> {
+            throw new Error("realtime down");
+          },
+        },
+      });
+
+      const res1 = await rejectingHandler(
+        makePostRequest({
+          sessionId,
+          id: newId(),
+          templateId: "fish-basic",
+        }),
+      );
+      expect(res1.status).toBe(201);
+      expectStandardHeaders(res1);
+
+      const throwingStore = createMemoryStore();
+      const throwingHandler = createDrawingsHandler({
+        store: throwingStore,
+        notifier: {
+          drawingAdded(): Promise<void> {
+            throw new Error("sync boom");
+          },
+        },
+      });
+
+      const res2 = await throwingHandler(
+        makePostRequest({
+          sessionId,
+          id: newId(),
+          templateId: "fish-basic",
+        }),
+      );
+      expect(res2.status).toBe(201);
+      expectStandardHeaders(res2);
+    });
+
+    it("still returns 201 after 3 s when the notifier never resolves", async () => {
+      vi.useFakeTimers();
+
+      const store = createMemoryStore();
+      const calls: Array<{ sessionId: string; id: string }> = [];
+      const handler = createDrawingsHandler({
+        store,
+        notifier: {
+          drawingAdded(sessionId: string, id: string): Promise<void> {
+            calls.push({ sessionId, id });
+            return new Promise<void>(() => {});
+          },
+        },
+      });
+      const sessionId = newId();
+      const drawingId = newId();
+
+      const responsePromise = handler(
+        makePostRequest({
+          sessionId,
+          id: drawingId,
+          templateId: "fish-basic",
+        }),
+      );
+
+      let settled = false;
+      void responsePromise.then(() => {
+        settled = true;
+      });
+
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(settled).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      const res = await responsePromise;
+      expect(settled).toBe(true);
+      expect(res.status).toBe(201);
+      expectStandardHeaders(res);
+      expect(calls).toEqual([{ sessionId, id: drawingId }]);
+    });
+  });
+
+  describe("full tank cap and GET listing", () => {
+    it("refuses a new id at 100 drawings with 409 tank_full, accepts a retry of a stored one, and GET returns newest 60 oldest first", async () => {
+      const store = createMemoryStore();
+      const { notifier, calls } = createSpyNotifier();
+      const handler = createDrawingsHandler({ store, notifier });
+      const sessionId = newId();
+      const storedIds: string[] = [];
+      const png = makePng(32, 32);
+
+      for (let i = 0; i < 100; i += 1) {
+        const id = newId();
+        storedIds.push(id);
+        await store.save({
+          id,
+          sessionId,
+          templateId: "fish-basic",
+          png,
+        });
+      }
+
+      // New id is refused with 409 tank_full.
+      const fullRes = await handler(
+        makePostRequest({
+          sessionId,
+          id: newId(),
+          templateId: "fish-basic",
+          body: png,
+        }),
+      );
+      expect(fullRes.status).toBe(409);
+      expectStandardHeaders(fullRes);
+      expect((await fullRes.json()) as { error: string }).toEqual({
+        error: "tank_full",
+      });
+      expect(await store.count(sessionId)).toBe(100);
+      expect(calls).toHaveLength(0);
+
+      // Retry of the oldest stored drawing (index 0) succeeds with 200.
+      const retryOldestRes = await handler(
+        makePostRequest({
+          sessionId,
+          id: storedIds[0],
+          templateId: "fish-basic",
+          body: png,
+        }),
+      );
+      expect(retryOldestRes.status).toBe(200);
+      expectStandardHeaders(retryOldestRes);
+      const retried = (await retryOldestRes.json()) as Drawing;
+      expect(retried.id).toBe(storedIds[0]);
+      expect(retried.sessionId).toBe(sessionId);
+      expect(retried.imageUrl.startsWith("data:image/png;base64,")).toBe(true);
+      expect(await store.count(sessionId)).toBe(100);
+      expect(calls).toHaveLength(0);
+
+      // GET returns an empty list for an unknown/empty session.
+      const emptyGetRes = await handler(
+        new Request(`${BASE_URL}?s=${encodeURIComponent(newId())}`, {
+          method: "GET",
+        }),
+      );
+      expect(emptyGetRes.status).toBe(200);
+      expectStandardHeaders(emptyGetRes);
+      expect((await emptyGetRes.json()) as { drawings: Drawing[] }).toEqual({
+        drawings: [],
+      });
+
+      // GET returns the newest 60 drawings, oldest first (indices 40..99).
+      const getRes = await handler(
+        new Request(`${BASE_URL}?s=${encodeURIComponent(sessionId)}`, {
+          method: "GET",
+        }),
+      );
+      expect(getRes.status).toBe(200);
+      expectStandardHeaders(getRes);
+      const listed = (await getRes.json()) as { drawings: Drawing[] };
+      expect(listed.drawings).toHaveLength(60);
+      expect(listed.drawings.map((d) => d.id)).toEqual(storedIds.slice(40));
+    });
+  });
+
+  describe("store error handling", () => {
+    it("returns 502 storage_error without leaking the thrown store error message", async () => {
+      const secretSaveMessage = "SECRET_STORAGE_KEY_ABC123_SAVE";
+      const secretCountMessage = "SECRET_STORAGE_KEY_DEF456_COUNT";
+      const secretListMessage = "SECRET_STORAGE_KEY_GHI789_LIST";
+      const { notifier } = createSpyNotifier();
+      const sessionId = newId();
+
+      const failingSaveStore: DrawingStore = {
+        async save() {
+          throw new Error(secretSaveMessage);
+        },
+        async list() {
+          return [];
+        },
+        async count() {
+          return 0;
+        },
+      };
+
+      const saveRes = await createDrawingsHandler({
+        store: failingSaveStore,
+        notifier,
+      })(
+        makePostRequest({
+          sessionId,
+          id: newId(),
+          templateId: "fish-basic",
+        }),
+      );
+      expect(saveRes.status).toBe(502);
+      expectStandardHeaders(saveRes);
+      const saveText = await saveRes.text();
+      expect(saveText).not.toContain(secretSaveMessage);
+      expect(JSON.parse(saveText) as { error: string }).toEqual({
+        error: "storage_error",
+      });
+
+      const failingCountStore: DrawingStore = {
+        async save() {
+          return "created";
+        },
+        async list() {
+          return [];
+        },
+        async count() {
+          throw new Error(secretCountMessage);
+        },
+      };
+
+      const countRes = await createDrawingsHandler({
+        store: failingCountStore,
+        notifier,
+      })(
+        makePostRequest({
+          sessionId,
+          id: newId(),
+          templateId: "fish-basic",
+        }),
+      );
+      expect(countRes.status).toBe(502);
+      expectStandardHeaders(countRes);
+      const countText = await countRes.text();
+      expect(countText).not.toContain(secretCountMessage);
+      expect(JSON.parse(countText) as { error: string }).toEqual({
+        error: "storage_error",
+      });
+
+      const failingListStore: DrawingStore = {
+        async save() {
+          return "created";
+        },
+        async list() {
+          throw new Error(secretListMessage);
+        },
+        async count() {
+          return 0;
+        },
+      };
+
+      const listRes = await createDrawingsHandler({
+        store: failingListStore,
+        notifier,
+      })(
+        new Request(`${BASE_URL}?s=${encodeURIComponent(sessionId)}`, {
+          method: "GET",
+        }),
+      );
+      expect(listRes.status).toBe(502);
+      expectStandardHeaders(listRes);
+      const listText = await listRes.text();
+      expect(listText).not.toContain(secretListMessage);
+      expect(JSON.parse(listText) as { error: string }).toEqual({
+        error: "storage_error",
+      });
+    });
+  });
+});

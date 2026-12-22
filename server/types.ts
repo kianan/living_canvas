@@ -1,0 +1,22 @@
+export interface StoredDrawing {
+  id: string;
+  sessionId: string;
+  templateId: string;
+  imageUrl: string;
+  createdAt: string;
+}
+
+export interface DrawingStore {
+  save(d: {
+    id: string;
+    sessionId: string;
+    templateId: string;
+    png: Uint8Array;
+  }): Promise<"created" | "exists">;
+  list(sessionId: string, limit: number): Promise<StoredDrawing[]>; // the newest `limit`, returned oldest first
+  count(sessionId: string): Promise<number>; // may stop counting at 101
+}
+
+export interface Notifier {
+  drawingAdded(sessionId: string, id: string): Promise<void>;
+}

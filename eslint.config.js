@@ -17,4 +17,10 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    files: ["api/**", "server/**"],
+    languageOptions: {
+      globals: globals.node,
+    },
+  },
 ]);
