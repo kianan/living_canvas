@@ -62,6 +62,28 @@ export function stepWavePhase(phase: number, speed: number, dt: number): number 
 }
 
 /**
+ * Computes normalized body-wave coordinate `s` in `[0, 1]` for a mesh vertex `(x, y)`:
+ * - `swimAxis === "x"`: `0` at the nose, `1` at the tail (based on `noseDir`: `+1` right, `-1` left).
+ * - `swimAxis === "y"`: `0` at the top (`+height / 2`), `1` at the bottom (`-height / 2`),
+ *   so the lower part of a jellyfish or octopus trails and waves behind.
+ */
+export function bodyWaveCoordinate(
+  swimAxis: "x" | "y",
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  noseDir: 1 | -1 = 1,
+): number {
+  if (swimAxis === "y") {
+    const safeH = Math.max(Math.abs(height), 0.0001);
+    return clamp01(0.5 - y / safeH);
+  }
+  const safeW = Math.max(Math.abs(width), 0.0001);
+  return clamp01(0.5 - noseDir * (x / safeW));
+}
+
+/**
  * Pure lateral body-wave offset at position `s` along the fish (`0` = nose, `1` = tail)
  * at `time` seconds, scaled by `bend` and beating faster with `speed`.
  */

@@ -11,6 +11,7 @@ import type {
 import type {
   DisplayLook,
   Drawing,
+  TemplateFacing,
   TemplateMeta,
   ThemeManifest,
 } from "../shared/types";
@@ -22,6 +23,14 @@ import {
 } from "./bodyWave";
 import { crowdScale, easeCrowdScale } from "./crowd";
 import { resolveDisplayLook } from "./look";
+import {
+  getMotionModule,
+  readMotionQuery,
+  resolveMotionKind,
+  stepMotionState,
+  type MotionKind,
+  type MotionPose,
+} from "./motions";
 import { buildPuffyShape, PUFFY_DEFAULT_GRID_WIDTH } from "./puffyShape";
 import {
   createSplashSpec,
@@ -55,6 +64,7 @@ import type { SwimBounds, SwimHeading } from "./swimmer";
 import {
   createTankAnimal,
   getTankBoundsAtDepth,
+  getTankMotionAreaAtDepth,
   stepTankAnimals,
   TANK_REDUCED_MOTION_SPEED_SCALE,
   type TankAnimalState,
@@ -62,6 +72,7 @@ import {
 } from "./tankMotion";
 import {
   computeTurnAngle,
+  smoothstep,
   stepTurningSwimmer,
   turnSpeedFactor,
   type TurningSwimmerState,
@@ -102,8 +113,8 @@ const MAX_BOB_FREQUENCY = 2.4;
 
 const REDUCED_MOTION_SPEED_SCALE = TANK_REDUCED_MOTION_SPEED_SCALE;
 const FRAME_TIME_WINDOW = 60;
-const BODY_WAVE_PROGRAM_CACHE_KEY = "fish-body-wave-v1";
-const PUFFY_BODY_WAVE_PROGRAM_CACHE_KEY = "fish-puffy-body-wave-v1";
+const BODY_WAVE_PROGRAM_CACHE_KEY = "fish-body-wave-v2";
+const PUFFY_BODY_WAVE_PROGRAM_CACHE_KEY = "fish-puffy-body-wave-v2";
 const QR_CLEARANCE_MARGIN_PX = 24;
 const SPLASH_RENDER_ORDER = 500;
 const ARRIVING_RENDER_ORDER = 900;
@@ -136,6 +147,7 @@ interface BodyWaveUniforms {
   readonly uWidth: { value: number };
   readonly uHeight: { value: number };
   readonly uNoseDir: { value: number };
+  readonly uSwimAxisY: { value: number };
 }
 
 interface AlphaGrid {
@@ -151,6 +163,9 @@ interface FishEntry {
   readonly width: number;
   readonly height: number;
   readonly bend: number;
+  readonly facing: TemplateFacing;
+  readonly swimAxis: "x" | "y";
+  readonly motionKind: MotionKind;
   readonly noseDir: SwimHeading;
   readonly alphaGrid: AlphaGrid;
   geometry: THREE.BufferGeometry;
@@ -169,6 +184,7 @@ interface FishEntry {
   renderScale: number;
   renderStageScale: number;
   renderRotationY: number;
+  renderTilt: number;
   renderTurn: number;
   phase: StagePhase;
   joinFrom: StagePoseSnapshot | null;
@@ -194,23 +210,49 @@ function computePlaneSize(
   return { width: extent * aspect, height: extent };
 }
 
-function meshRotationY(
-  swimmer: Readonly<TurningSwimmerState>,
-  noseDir: SwimHeading,
+function clampUnit(value: number): number {
+  if (value < -1) {
+    return -1;
+  }
+  if (value > 1) {
+    return 1;
+  }
+  return value;
+}
+
+function poseRotationY(
+  pose: Readonly<MotionPose>,
+  facing: TemplateFacing,
 ): number {
-  const effectiveHeading = (swimmer.heading * noseDir) as SwimHeading;
-  return computeTurnAngle(effectiveHeading, swimmer.turnProgress);
+  if (facing === "front") {
+    return 0;
+  }
+  const signed = facing === "left" ? -pose.turn : pose.turn;
+  const angle = Math.acos(clampUnit(signed));
+  return angle === 0 ? 0 : angle;
 }
 
 function exitRotationY(
   exitDirection: 1 | -1,
   noseDir: SwimHeading,
+  facing: TemplateFacing,
+  motionKind: MotionKind,
 ): number {
+  if (facing === "front" || motionKind === "walk") {
+    return 0;
+  }
   const effectiveHeading = (exitDirection * noseDir) as SwimHeading;
   return computeTurnAngle(effectiveHeading, 1);
 }
 
-function turnFromRotationY(rotationY: number, noseDir: SwimHeading): number {
+function turnFromRotationY(
+  rotationY: number,
+  noseDir: SwimHeading,
+  facing: TemplateFacing,
+): number {
+  if (facing === "front") {
+    return 1;
+  }
   const raw = Math.cos(rotationY) * noseDir;
   if (Math.abs(raw) < 1e-12) {
     return 0;
@@ -236,6 +278,7 @@ function createBodyWaveMaterial(
     shader.uniforms.uWidth = uniforms.uWidth;
     shader.uniforms.uHeight = uniforms.uHeight;
     shader.uniforms.uNoseDir = uniforms.uNoseDir;
+    shader.uniforms.uSwimAxisY = uniforms.uSwimAxisY;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -245,15 +288,20 @@ uniform float uWavePhase;
 uniform float uBend;
 uniform float uWidth;
 uniform float uHeight;
-uniform float uNoseDir;`,
+uniform float uNoseDir;
+uniform float uSwimAxisY;`,
       )
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
-float lcBodyS = clamp(0.5 - uNoseDir * (position.x / max(uWidth, 0.0001)), 0.0, 1.0);
+float lcBodySX = clamp(0.5 - uNoseDir * (position.x / max(uWidth, 0.0001)), 0.0, 1.0);
+float lcBodySY = clamp(0.5 - (position.y / max(uHeight, 0.0001)), 0.0, 1.0);
+float lcBodyS = mix(lcBodySX, lcBodySY, uSwimAxisY);
 float lcWaveOffset = uBend * lcBodyS * lcBodyS * sin(uWavePhase - ${BODY_WAVE_SPATIAL_FREQ.toFixed(6)} * lcBodyS);
-transformed.z += lcWaveOffset * uWidth * ${BODY_WAVE_Z_SCALE.toFixed(6)};
-transformed.y += lcWaveOffset * uHeight * ${BODY_WAVE_Y_SCALE.toFixed(6)};`,
+float lcRefSpan = mix(uWidth, uHeight, uSwimAxisY);
+transformed.z += lcWaveOffset * lcRefSpan * ${BODY_WAVE_Z_SCALE.toFixed(6)};
+transformed.y += lcWaveOffset * uHeight * ${BODY_WAVE_Y_SCALE.toFixed(6)} * (1.0 - uSwimAxisY);
+transformed.x += lcWaveOffset * uWidth * ${BODY_WAVE_Y_SCALE.toFixed(6)} * uSwimAxisY;`,
       );
   };
 
@@ -280,6 +328,7 @@ function createPuffyBodyWaveMaterial(
     shader.uniforms.uWidth = uniforms.uWidth;
     shader.uniforms.uHeight = uniforms.uHeight;
     shader.uniforms.uNoseDir = uniforms.uNoseDir;
+    shader.uniforms.uSwimAxisY = uniforms.uSwimAxisY;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -290,15 +339,20 @@ uniform float uBend;
 uniform float uWidth;
 uniform float uHeight;
 uniform float uNoseDir;
+uniform float uSwimAxisY;
 varying vec3 vLcWorldNormal;`,
       )
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
-float lcBodyS = clamp(0.5 - uNoseDir * (position.x / max(uWidth, 0.0001)), 0.0, 1.0);
+float lcBodySX = clamp(0.5 - uNoseDir * (position.x / max(uWidth, 0.0001)), 0.0, 1.0);
+float lcBodySY = clamp(0.5 - (position.y / max(uHeight, 0.0001)), 0.0, 1.0);
+float lcBodyS = mix(lcBodySX, lcBodySY, uSwimAxisY);
 float lcWaveOffset = uBend * lcBodyS * lcBodyS * sin(uWavePhase - ${BODY_WAVE_SPATIAL_FREQ.toFixed(6)} * lcBodyS);
-transformed.z += lcWaveOffset * uWidth * ${BODY_WAVE_Z_SCALE.toFixed(6)};
-transformed.y += lcWaveOffset * uHeight * ${BODY_WAVE_Y_SCALE.toFixed(6)};
+float lcRefSpan = mix(uWidth, uHeight, uSwimAxisY);
+transformed.z += lcWaveOffset * lcRefSpan * ${BODY_WAVE_Z_SCALE.toFixed(6)};
+transformed.y += lcWaveOffset * uHeight * ${BODY_WAVE_Y_SCALE.toFixed(6)} * (1.0 - uSwimAxisY);
+transformed.x += lcWaveOffset * uWidth * ${BODY_WAVE_Y_SCALE.toFixed(6)} * uSwimAxisY;
 vLcWorldNormal = normalize(mat3(modelMatrix) * normal);`,
       );
 
@@ -599,6 +653,9 @@ export class DisplayScene {
   private readonly backgroundTexture: THREE.CanvasTexture | null;
   private readonly waterScenery: WaterScenery;
   private readonly themeName: string;
+  private readonly themeMotion: string;
+  private readonly queryMotion: string | null;
+  private readonly warnedMotions = new Set<string>();
   private readonly knownTemplates: ReadonlySet<string>;
   private readonly maxOnScreen: number;
   private readonly reducedMotionQuery: MediaQueryList | null;
@@ -631,9 +688,15 @@ export class DisplayScene {
 
   constructor(container: HTMLElement, theme: ThemeManifest) {
     this.themeName = theme.name;
+    this.themeMotion = theme.motion;
+    this.queryMotion = readMotionQuery(window.location.search);
     this.knownTemplates = new Set(theme.templates);
     this.maxOnScreen = theme.maxOnScreen;
     this.currentLook = resolveDisplayLook(window.location.search, theme.look);
+    if (this.queryMotion !== null) {
+      // Validate query override once so an unknown ?motion= logs a single warning.
+      this.resolveEntryMotion(undefined);
+    }
 
     this.reducedMotionQuery =
       typeof window.matchMedia === "function"
@@ -762,6 +825,7 @@ export class DisplayScene {
       image.height,
       meta.baseSize,
     );
+    const motionKind = this.resolveEntryMotion(meta.motion);
     const noseDir: SwimHeading = meta.facing === "left" ? -1 : 1;
     const texture: THREE.Texture = new THREE.Texture(image.source);
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -774,6 +838,7 @@ export class DisplayScene {
       uWidth: { value: width },
       uHeight: { value: height },
       uNoseDir: { value: noseDir },
+      uSwimAxisY: { value: meta.swimAxis === "y" ? 1 : 0 },
     };
 
     const alphaGrid = extractAlphaGrid(image.source, image.width, image.height);
@@ -782,10 +847,12 @@ export class DisplayScene {
       alphaGrid,
       width,
       height,
+      meta.swimAxis,
       texture,
       waveUniforms,
     );
     const mesh = new THREE.Mesh(geometry, material);
+    mesh.rotation.order = "ZYX";
 
     const qrRectForSpawn = this.getQrRect();
     const existingAnimals = this.fishEntries.map((item) => item.tankAnimal);
@@ -800,6 +867,7 @@ export class DisplayScene {
       maxBobAmplitude: MAX_BOB_AMPLITUDE,
       minBobFrequency: MIN_BOB_FREQUENCY,
       maxBobFrequency: MAX_BOB_FREQUENCY,
+      motion: motionKind,
       existingAnimals,
       overrides: options,
     });
@@ -813,7 +881,8 @@ export class DisplayScene {
     this.stagecraft = enqueued.state;
     const stageItem = enqueued.item;
 
-    const initialRotationY = meshRotationY(swimmer, noseDir);
+    const initialPose = tankAnimal.pose;
+    const initialRotationY = poseRotationY(initialPose, meta.facing);
     const entry: FishEntry = {
       id: drawing.id,
       instanceId: stageItem.instanceId,
@@ -821,6 +890,9 @@ export class DisplayScene {
       width,
       height,
       bend: meta.bend,
+      facing: meta.facing,
+      swimAxis: meta.swimAxis,
+      motionKind,
       noseDir,
       alphaGrid,
       geometry,
@@ -830,16 +902,17 @@ export class DisplayScene {
       texture,
       mesh,
       waveUniforms,
-      wavePhase,
+      wavePhase: motionKind === "swim" ? wavePhase : initialPose.bodyWave.phase,
       tankAnimal,
       swimmer,
-      renderX: swimmer.x,
-      renderY: swimmer.y,
-      renderZ: swimmer.z,
+      renderX: initialPose.x,
+      renderY: initialPose.y,
+      renderZ: initialPose.z,
       renderScale: this.crowd,
       renderStageScale: 1,
       renderRotationY: initialRotationY,
-      renderTurn: swimmer.turn,
+      renderTilt: this.reducedMotion ? 0 : initialPose.tilt,
+      renderTurn: meta.facing === "front" ? 1 : initialPose.turn,
       phase: stageItem.phase,
       joinFrom: null,
       leaveStart: null,
@@ -987,12 +1060,14 @@ export class DisplayScene {
         turn: entry.renderTurn,
         width: worldWidth,
         height: worldHeight,
-        heading: entry.swimmer.heading,
+        heading: entry.tankAnimal.pose.heading,
         screenX: (projected.x * 0.5 + 0.5) * viewWidth,
         screenY: (-projected.y * 0.5 + 0.5) * viewHeight,
         screenWidth: worldWidth * pxPerUnit,
         screenHeight: worldHeight * pxPerUnit,
         phase: entry.phase,
+        motion: entry.motionKind,
+        tilt: entry.renderTilt,
       };
     });
   }
@@ -1018,6 +1093,7 @@ export class DisplayScene {
         entry.alphaGrid,
         entry.width,
         entry.height,
+        entry.swimAxis,
         entry.texture,
         entry.waveUniforms,
       );
@@ -1109,11 +1185,28 @@ export class DisplayScene {
     this.renderer.domElement.remove();
   }
 
+  private resolveEntryMotion(templateMotion?: string): MotionKind {
+    return resolveMotionKind(
+      {
+        queryMotion: this.queryMotion,
+        templateMotion,
+        themeMotion: this.themeMotion,
+      },
+      (message) => {
+        if (!this.warnedMotions.has(message)) {
+          this.warnedMotions.add(message);
+          console.warn(message);
+        }
+      },
+    );
+  }
+
   private buildFishRenderables(
     look: DisplayLook,
     alphaGrid: AlphaGrid,
     width: number,
     height: number,
+    swimAxis: "x" | "y",
     texture: THREE.Texture,
     waveUniforms: BodyWaveUniforms,
   ): {
@@ -1133,11 +1226,13 @@ export class DisplayScene {
       return { geometry, material, isPuffyMaterial: !isFlatFallback };
     }
 
+    const widthSegments = swimAxis === "y" ? 1 : PLANE_WIDTH_SEGMENTS;
+    const heightSegments = swimAxis === "y" ? PLANE_WIDTH_SEGMENTS : 1;
     const geometry = new THREE.PlaneGeometry(
       width,
       height,
-      PLANE_WIDTH_SEGMENTS,
-      1,
+      widthSegments,
+      heightSegments,
     );
     const material = createBodyWaveMaterial(texture, waveUniforms);
     return { geometry, material, isPuffyMaterial: false };
@@ -1228,11 +1323,12 @@ export class DisplayScene {
     item: Readonly<StageItem>,
     qrRect: Readonly<ScreenRect> | null,
   ): void {
-    const swimRotY = meshRotationY(entry.swimmer, entry.noseDir);
+    const motionPose = entry.tankAnimal.pose;
+    const swimRotY = poseRotationY(motionPose, entry.facing);
     const swimPose: StagePoseSnapshot = {
-      x: entry.swimmer.x,
-      y: entry.swimmer.y,
-      z: entry.swimmer.z,
+      x: motionPose.x,
+      y: motionPose.y,
+      z: motionPose.z,
       scale: 1,
       rotationY: swimRotY,
     };
@@ -1251,6 +1347,7 @@ export class DisplayScene {
           screenHeight: 0,
         };
 
+    const isFloorAnimal = getMotionModule(entry.motionKind).staysOnFloor;
     const pose = evaluateStagePose({
       item,
       swimPose,
@@ -1260,7 +1357,14 @@ export class DisplayScene {
       leaveStart: null,
       leaveTargetX: 0,
       exitRotationY: swimRotY,
+      isFloorAnimal,
     });
+
+    const isJoining =
+      item.phase === "swimming" &&
+      entry.joinFrom !== null &&
+      item.joinDuration > 0 &&
+      item.joinElapsed < item.joinDuration;
 
     if (
       item.phase === "swimming" &&
@@ -1270,6 +1374,22 @@ export class DisplayScene {
       entry.joinFrom = null;
     }
 
+    let activeTilt = 0;
+    let activeSquashX = 1;
+    let activeSquashY = 1;
+    if (item.phase === "swimming" && !this.reducedMotion) {
+      if (isJoining) {
+        const joinEase = smoothstep(item.joinElapsed / item.joinDuration);
+        activeTilt = motionPose.tilt * joinEase;
+        activeSquashX = 1 + (motionPose.squash.x - 1) * joinEase;
+        activeSquashY = 1 + (motionPose.squash.y - 1) * joinEase;
+      } else {
+        activeTilt = motionPose.tilt;
+        activeSquashX = motionPose.squash.x;
+        activeSquashY = motionPose.squash.y;
+      }
+    }
+
     const totalScale = this.crowd * pose.scaleMultiplier;
     entry.phase = item.phase;
     entry.renderX = pose.x;
@@ -1277,15 +1397,23 @@ export class DisplayScene {
     entry.renderZ = pose.z;
     entry.renderStageScale = pose.scaleMultiplier;
     entry.renderScale = totalScale;
-    entry.renderRotationY = pose.rotationY;
+    entry.renderRotationY = entry.facing === "front" ? 0 : pose.rotationY;
+    entry.renderTilt = activeTilt;
     entry.renderTurn =
-      item.phase === "swimming" && entry.joinFrom === null
-        ? entry.swimmer.turn
-        : turnFromRotationY(pose.rotationY, entry.noseDir);
+      entry.facing === "front"
+        ? 1
+        : item.phase === "swimming" && entry.joinFrom === null
+          ? motionPose.turn
+          : turnFromRotationY(entry.renderRotationY, entry.noseDir, entry.facing);
 
     entry.mesh.position.set(pose.x, pose.y, pose.z);
-    entry.mesh.rotation.y = pose.rotationY;
-    entry.mesh.scale.setScalar(totalScale);
+    entry.mesh.rotation.y = entry.renderRotationY;
+    entry.mesh.rotation.z = activeTilt;
+    entry.mesh.scale.set(
+      totalScale * activeSquashX,
+      totalScale * activeSquashY,
+      totalScale,
+    );
     entry.mesh.visible = pose.visible;
     entry.material.depthTest = !(
       item.phase === "showing" && pose.z < MAX_DEPTH_Z + 0.01
@@ -1297,15 +1425,17 @@ export class DisplayScene {
     entry: FishEntry,
     item: Readonly<StageItem>,
   ): void {
-    const swimRotY = meshRotationY(entry.swimmer, entry.noseDir);
+    const motionPose = entry.tankAnimal.pose;
+    const swimRotY = poseRotationY(motionPose, entry.facing);
     const swimPose: StagePoseSnapshot = {
-      x: entry.swimmer.x,
-      y: entry.swimmer.y,
-      z: entry.swimmer.z,
+      x: motionPose.x,
+      y: motionPose.y,
+      z: motionPose.z,
       scale: 1,
       rotationY: swimRotY,
     };
 
+    const isFloorAnimal = getMotionModule(entry.motionKind).staysOnFloor;
     const pose = evaluateStagePose({
       item,
       swimPose,
@@ -1323,7 +1453,13 @@ export class DisplayScene {
       joinFrom: null,
       leaveStart: entry.leaveStart,
       leaveTargetX: entry.leaveTargetX,
-      exitRotationY: exitRotationY(item.exitDirection, entry.noseDir),
+      exitRotationY: exitRotationY(
+        item.exitDirection,
+        entry.noseDir,
+        entry.facing,
+        entry.motionKind,
+      ),
+      isFloorAnimal,
     });
 
     const totalScale = this.crowd * pose.scaleMultiplier;
@@ -1333,11 +1469,17 @@ export class DisplayScene {
     entry.renderZ = pose.z;
     entry.renderStageScale = pose.scaleMultiplier;
     entry.renderScale = totalScale;
-    entry.renderRotationY = pose.rotationY;
-    entry.renderTurn = turnFromRotationY(pose.rotationY, entry.noseDir);
+    entry.renderRotationY = entry.facing === "front" ? 0 : pose.rotationY;
+    entry.renderTilt = 0;
+    entry.renderTurn = turnFromRotationY(
+      entry.renderRotationY,
+      entry.noseDir,
+      entry.facing,
+    );
 
     entry.mesh.position.set(pose.x, pose.y, pose.z);
-    entry.mesh.rotation.y = pose.rotationY;
+    entry.mesh.rotation.y = entry.renderRotationY;
+    entry.mesh.rotation.z = 0;
     entry.mesh.scale.setScalar(totalScale);
     entry.mesh.visible = pose.visible;
     entry.material.depthTest = true;
@@ -1798,15 +1940,24 @@ export class DisplayScene {
           continue;
         }
 
-        const effectiveSpeed =
-          item.phase === "swimming"
-            ? entry.swimmer.speed * turnSpeedFactor(entry.swimmer.turnProgress)
-            : 0.7;
-        if (!this.reducedMotion) {
-          entry.wavePhase = stepWavePhase(entry.wavePhase, effectiveSpeed, dt);
+        if (item.phase === "swimming" && entry.motionKind !== "swim") {
+          const motionWave = entry.tankAnimal.pose.bodyWave;
+          entry.wavePhase = motionWave.phase;
+          entry.waveUniforms.uWavePhase.value = entry.wavePhase;
+          entry.waveUniforms.uBend.value = this.reducedMotion
+            ? 0
+            : entry.bend * motionWave.amplitude;
+        } else {
+          const effectiveSpeed =
+            item.phase === "swimming"
+              ? entry.swimmer.speed * turnSpeedFactor(entry.swimmer.turnProgress)
+              : 0.7;
+          if (!this.reducedMotion) {
+            entry.wavePhase = stepWavePhase(entry.wavePhase, effectiveSpeed, dt);
+          }
+          entry.waveUniforms.uWavePhase.value = entry.wavePhase;
+          entry.waveUniforms.uBend.value = this.reducedMotion ? 0 : entry.bend;
         }
-        entry.waveUniforms.uWavePhase.value = entry.wavePhase;
-        entry.waveUniforms.uBend.value = this.reducedMotion ? 0 : entry.bend;
 
         this.applyActiveStagePose(entry, item, qrRect);
       }
@@ -1818,7 +1969,12 @@ export class DisplayScene {
         if (emitter.swimmer.speed > 0) {
           const mouthX =
             emitter.renderX +
-            emitter.swimmer.heading * emitter.width * emitter.renderScale * 0.42;
+            (emitter.facing === "front"
+              ? 0
+              : emitter.tankAnimal.pose.heading *
+                emitter.width *
+                emitter.renderScale *
+                0.42);
           const mouthY =
             emitter.renderY + emitter.height * emitter.renderScale * 0.08;
           this.waterScenery.maybeEmitAnimalBubble(
@@ -1835,17 +1991,50 @@ export class DisplayScene {
           continue;
         }
         if (item.leaveMode === "fade") {
-          const bounds = this.getBoundsAtDepth(
-            entry.swimmer.z,
-            entry.width * this.crowd,
-            entry.height * this.crowd,
-          );
-          const swimmerInput = { ...entry.swimmer, bobAmplitude: 0 };
-          const stepped = stepTurningSwimmer(swimmerInput, stepDt, bounds);
-          entry.swimmer = {
-            ...stepped,
-            bobAmplitude: entry.swimmer.bobAmplitude,
-          };
+          if (entry.motionKind === "swim") {
+            const bounds = this.getBoundsAtDepth(
+              entry.swimmer.z,
+              entry.width * this.crowd,
+              entry.height * this.crowd,
+            );
+            const swimmerInput = { ...entry.swimmer, bobAmplitude: 0 };
+            const stepped = stepTurningSwimmer(swimmerInput, stepDt, bounds);
+            const restored = {
+              ...stepped,
+              bobAmplitude: entry.swimmer.bobAmplitude,
+            };
+            entry.swimmer = restored;
+            entry.tankAnimal = {
+              ...entry.tankAnimal,
+              swimmer: restored,
+              pose: {
+                ...entry.tankAnimal.pose,
+                x: restored.x,
+                y: restored.y,
+                z: restored.z,
+                turn: restored.turn,
+                heading: restored.heading,
+              },
+            };
+          } else {
+            const area = getTankMotionAreaAtDepth(
+              this.getTankEnvironment(null),
+              entry.tankAnimal.pose.z,
+              entry.width * this.crowd,
+              entry.height * this.crowd,
+            );
+            const nextMotion = stepMotionState(
+              entry.tankAnimal.motionState,
+              dt,
+              area,
+              { reducedMotion: true },
+            );
+            entry.tankAnimal = {
+              ...entry.tankAnimal,
+              motionState: nextMotion,
+              pose: nextMotion.pose,
+            };
+          }
         }
 
         if (!this.reducedMotion) {

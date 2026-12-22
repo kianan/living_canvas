@@ -41,6 +41,8 @@ export interface DisplayFishPosition {
   readonly screenWidth: number;
   readonly screenHeight: number;
   readonly phase?: DisplayFishPhase;
+  readonly motion?: string;
+  readonly tilt?: number;
 }
 
 export interface AddDrawingOptions {
