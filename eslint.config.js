@@ -19,7 +19,7 @@ export default defineConfig([
     },
   },
   {
-    files: ["api/**", "server/**"],
+    files: ["api/**", "server/**", "scripts/**"],
     languageOptions: {
       globals: globals.node,
     },
