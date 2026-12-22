@@ -30,6 +30,7 @@ export const themeManifestSchema = z.object({
   motion: z.string().min(1),
   templates: z.array(idSchema).min(1),
   look: displayLookSchema.optional(),
+  scenery: z.array(z.string()).optional(),
 });
 
 export type ThemeManifest = z.infer<typeof themeManifestSchema>;

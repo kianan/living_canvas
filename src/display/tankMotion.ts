@@ -1,0 +1,598 @@
+import type { ScreenRect } from "./stagecraft";
+import type { SwimBounds, SwimHeading } from "./swimmer";
+import {
+  computeTurn,
+  createTurningSwimmer,
+  stepTurningSwimmer,
+  type TurningSwimmerState,
+} from "./turn";
+
+const TWO_PI = Math.PI * 2;
+
+/** Depth threshold at or above which an animal counts as being near the front of the tank. */
+export const QR_FRONT_Z = -1.0;
+
+/** Depth threshold where proactive QR steering begins so animals clear the front quickly. */
+const QR_STEER_FRONT_Z = -1.6;
+
+/** Extra pixel clearance around the QR card when steering animals away. */
+const QR_STEER_MARGIN_PX = 26;
+
+/** Floor clearance margin in world units above the sandy floor top edge. */
+const FLOOR_CLEARANCE_WORLD = 0.16;
+
+/** Maximum integration substep (seconds) to keep long and short steps consistent. */
+const MAX_MOTION_SUBSTEP = 1 / 60;
+
+/** Horizontal speed scale under `prefers-reduced-motion`. */
+export const TANK_REDUCED_MOTION_SPEED_SCALE = 0.35;
+
+export interface TankEnvironment {
+  readonly viewportWidth: number;
+  readonly viewportHeight: number;
+  readonly cameraZ: number;
+  readonly cameraFovDeg: number;
+  readonly minDepthZ: number;
+  readonly maxDepthZ: number;
+  readonly viewportMargin: number;
+  /** Fraction of viewport height occupied by the floor (0.12 when enabled, 0 otherwise). */
+  readonly floorFraction: number;
+  /** Screen-space bounding rect of the QR card in px, or null if absent. */
+  readonly qrRect: Readonly<ScreenRect> | null;
+  readonly reducedMotion?: boolean;
+}
+
+export interface TankAnimalState {
+  readonly id: string;
+  readonly swimmer: TurningSwimmerState;
+  readonly width: number;
+  readonly height: number;
+  /** Center of this animal's preferred depth drift band. */
+  readonly depthHomeZ: number;
+  /** Gentle depth drift amplitude in world units. */
+  readonly depthAmp: number;
+  /** Gentle depth drift angular frequency in rad/s. */
+  readonly depthFreq: number;
+  /** Current depth drift phase in `[0, 2π)`. */
+  readonly depthPhase: number;
+  /** Cooldown in seconds before the animal can voluntarily initiate a steering turn. */
+  readonly steerTurnCooldown: number;
+}
+
+export interface CreateTankAnimalParams {
+  readonly id: string;
+  readonly width: number;
+  readonly height: number;
+  readonly env: Readonly<TankEnvironment>;
+  readonly minSpeed: number;
+  readonly maxSpeed: number;
+  readonly minBobAmplitude: number;
+  readonly maxBobAmplitude: number;
+  readonly minBobFrequency: number;
+  readonly maxBobFrequency: number;
+  readonly existingAnimals?: readonly TankAnimalState[];
+  readonly overrides?: {
+    readonly x?: number;
+    readonly y?: number;
+    readonly z?: number;
+    readonly heading?: SwimHeading;
+    readonly speed?: number;
+    readonly bobAmplitude?: number;
+  };
+}
+
+function clamp(value: number, min: number, max: number): number {
+  if (value < min) {
+    return min;
+  }
+  if (value > max) {
+    return max;
+  }
+  return value === 0 ? 0 : value;
+}
+
+function normalizeZero(value: number): number {
+  return value === 0 ? 0 : value;
+}
+
+function wrapTwoPi(angle: number): number {
+  const wrapped = ((angle % TWO_PI) + TWO_PI) % TWO_PI;
+  return wrapped === 0 ? 0 : wrapped;
+}
+
+function randomBetween(min: number, max: number, random: () => number): number {
+  const r = clamp(Number.isFinite(random()) ? random() : 0.5, 0, 1);
+  return min + r * (max - min);
+}
+
+function rectsOverlap(a: Readonly<ScreenRect>, b: Readonly<ScreenRect>): boolean {
+  return (
+    a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+  );
+}
+
+/**
+ * Computes swim bounds at depth `z`, keeping animals inside the viewport and off the floor.
+ */
+export function getTankBoundsAtDepth(
+  env: Readonly<TankEnvironment>,
+  z: number,
+  width: number,
+  height: number,
+): SwimBounds {
+  const vw = Math.max(1, env.viewportWidth);
+  const vh = Math.max(1, env.viewportHeight);
+  const distance = Math.max(0.1, env.cameraZ - z);
+  const halfVisibleHeight =
+    distance * Math.tan((env.cameraFovDeg * Math.PI) / 360);
+  const halfVisibleWidth = halfVisibleHeight * (vw / vh);
+
+  const maxX = Math.max(0, halfVisibleWidth - width / 2 - env.viewportMargin);
+  const topY = Math.max(0, halfVisibleHeight - height / 2 - env.viewportMargin);
+
+  const floorFrac = clamp(env.floorFraction, 0, 0.4);
+  const floorTopY = -halfVisibleHeight + 2 * halfVisibleHeight * floorFrac;
+  const floorMargin = floorFrac > 0 ? FLOOR_CLEARANCE_WORLD : 0;
+  const minYFromViewport = -halfVisibleHeight + height / 2 + env.viewportMargin;
+  const minYFromFloor = floorTopY + height / 2 + floorMargin;
+  const bottomY = Math.min(topY, Math.max(minYFromViewport, minYFromFloor));
+
+  return {
+    minX: normalizeZero(-maxX),
+    maxX: normalizeZero(maxX),
+    minY: normalizeZero(bottomY),
+    maxY: normalizeZero(topY),
+  };
+}
+
+/**
+ * Projects an animal's world bounding box at `(x, y, z)` into screen pixels.
+ */
+export function projectAnimalScreenBox(
+  env: Readonly<TankEnvironment>,
+  x: number,
+  y: number,
+  z: number,
+  width: number,
+  height: number,
+): ScreenRect {
+  const vw = Math.max(1, env.viewportWidth);
+  const vh = Math.max(1, env.viewportHeight);
+  const distance = Math.max(0.1, env.cameraZ - z);
+  const tanHalfFov = Math.tan((env.cameraFovDeg * Math.PI) / 360);
+  const pxPerUnit = vh / (2 * distance * tanHalfFov);
+
+  const sx = vw / 2 + x * pxPerUnit;
+  const sy = vh / 2 - y * pxPerUnit;
+  const halfW = (width * pxPerUnit) / 2;
+  const halfH = (height * pxPerUnit) / 2;
+
+  return {
+    left: sx - halfW,
+    top: sy - halfH,
+    right: sx + halfW,
+    bottom: sy + halfH,
+  };
+}
+
+/**
+ * Returns true if the animal is near the front (`z >= frontZ`) and its screen bounds
+ * overlap the QR card rectangle.
+ */
+export function isAnimalInFrontQrArea(
+  env: Readonly<TankEnvironment>,
+  animal: {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly width: number;
+    readonly height: number;
+  },
+  frontZ: number = QR_FRONT_Z,
+): boolean {
+  if (!env.qrRect || animal.z < frontZ) {
+    return false;
+  }
+  const box = projectAnimalScreenBox(
+    env,
+    animal.x,
+    animal.y,
+    animal.z,
+    animal.width,
+    animal.height,
+  );
+  return rectsOverlap(box, env.qrRect);
+}
+
+/**
+ * Creates a tank animal with gentle depth-drift parameters and well-spread initial placement.
+ */
+export function createTankAnimal(
+  params: Readonly<CreateTankAnimalParams>,
+  random: () => number = Math.random,
+): TankAnimalState {
+  const { env, width, height, overrides } = params;
+  const hasExplicitPosition =
+    overrides?.x !== undefined ||
+    overrides?.y !== undefined ||
+    overrides?.z !== undefined;
+
+  const candidateCount =
+    hasExplicitPosition || !params.existingAnimals?.length ? 1 : 4;
+  const existing = params.existingAnimals ?? [];
+
+  let bestSwimmer: TurningSwimmerState | null = null;
+  let bestScore = -Infinity;
+
+  for (let c = 0; c < candidateCount; c += 1) {
+    const candidate = createTurningSwimmer(
+      {
+        minDepthZ: env.minDepthZ,
+        maxDepthZ: env.maxDepthZ,
+        minSpeed: params.minSpeed,
+        maxSpeed: params.maxSpeed,
+        minBobAmplitude: params.minBobAmplitude,
+        maxBobAmplitude: params.maxBobAmplitude,
+        minBobFrequency: params.minBobFrequency,
+        maxBobFrequency: params.maxBobFrequency,
+        getBoundsAtDepth: (z) => getTankBoundsAtDepth(env, z, width, height),
+        overrides,
+      },
+      random,
+    );
+
+    if (candidateCount === 1) {
+      bestSwimmer = candidate;
+      break;
+    }
+
+    let minDistSq = Infinity;
+    for (const other of existing) {
+      const dx = (candidate.x - other.swimmer.x) * 0.7;
+      const dy = candidate.y - other.swimmer.y;
+      const dz = (candidate.z - other.swimmer.z) * 0.8;
+      const distSq = dx * dx + dy * dy + dz * dz;
+      if (distSq < minDistSq) {
+        minDistSq = distSq;
+      }
+    }
+
+    const qrPenalty = isAnimalInFrontQrArea(
+      env,
+      {
+        x: candidate.x,
+        y: candidate.y,
+        z: candidate.z,
+        width,
+        height,
+      },
+      QR_STEER_FRONT_Z,
+    )
+      ? -100
+      : 0;
+    const score = Math.sqrt(minDistSq) + qrPenalty;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestSwimmer = candidate;
+    }
+  }
+
+  const swimmer =
+    bestSwimmer ??
+    createTurningSwimmer(
+      {
+        minDepthZ: env.minDepthZ,
+        maxDepthZ: env.maxDepthZ,
+        minSpeed: params.minSpeed,
+        maxSpeed: params.maxSpeed,
+        minBobAmplitude: params.minBobAmplitude,
+        maxBobAmplitude: params.maxBobAmplitude,
+        minBobFrequency: params.minBobFrequency,
+        maxBobFrequency: params.maxBobFrequency,
+        getBoundsAtDepth: (z) => getTankBoundsAtDepth(env, z, width, height),
+        overrides,
+      },
+      random,
+    );
+
+  const depthSpan = Math.max(0.1, env.maxDepthZ - env.minDepthZ);
+  return {
+    id: params.id,
+    swimmer,
+    width,
+    height,
+    depthHomeZ: swimmer.z,
+    depthAmp: randomBetween(depthSpan * 0.14, depthSpan * 0.28, random),
+    depthFreq: randomBetween(0.16, 0.34, random),
+    depthPhase: randomBetween(0, TWO_PI, random),
+    steerTurnCooldown: randomBetween(0.2, 1.5, random),
+  };
+}
+
+function stepTankSubstep(
+  animals: readonly TankAnimalState[],
+  subDt: number,
+  env: Readonly<TankEnvironment>,
+): TankAnimalState[] {
+  const count = animals.length;
+  if (count === 0) {
+    return [];
+  }
+
+  const reduced = env.reducedMotion === true;
+  const depthSpan = Math.max(0.1, env.maxDepthZ - env.minDepthZ);
+  const vh = Math.max(1, env.viewportHeight);
+  const tanHalfFov = Math.tan((env.cameraFovDeg * Math.PI) / 360);
+
+  const boundsList: SwimBounds[] = new Array<SwimBounds>(count);
+  const normU = new Float64Array(count);
+  const normV = new Float64Array(count);
+  const thirdCounts = [0, 0, 0];
+
+  for (let i = 0; i < count; i += 1) {
+    const a = animals[i];
+    const bounds = getTankBoundsAtDepth(env, a.swimmer.z, a.width, a.height);
+    boundsList[i] = bounds;
+
+    const spanX = Math.max(0.001, bounds.maxX - bounds.minX);
+    const spanY = Math.max(0.001, bounds.maxY - bounds.minY);
+    const u = clamp((a.swimmer.x - bounds.minX) / spanX, 0, 1);
+    const v = clamp((a.swimmer.y - bounds.minY) / spanY, 0, 1);
+    normU[i] = u;
+    normV[i] = v;
+
+    const third = u < 1 / 3 ? 0 : u < 2 / 3 ? 1 : 2;
+    thirdCounts[third] += 1;
+  }
+
+  const shares = [
+    thirdCounts[0] / count,
+    thirdCounts[1] / count,
+    thirdCounts[2] / count,
+  ];
+
+  // Choose the least populated third (prefer center on ties).
+  let leastThird = 1;
+  if (shares[0] < shares[leastThird]) {
+    leastThird = 0;
+  }
+  if (shares[2] < shares[leastThird]) {
+    leastThird = 2;
+  }
+  const leastCenterU = (leastThird + 0.5) / 3;
+
+  const paddedQr: ScreenRect | null = env.qrRect
+    ? {
+        left: env.qrRect.left - QR_STEER_MARGIN_PX,
+        top: env.qrRect.top - QR_STEER_MARGIN_PX,
+        right: env.qrRect.right + QR_STEER_MARGIN_PX,
+        bottom: env.qrRect.bottom + QR_STEER_MARGIN_PX,
+      }
+    : null;
+
+  const nextAnimals: TankAnimalState[] = new Array<TankAnimalState>(count);
+
+  for (let i = 0; i < count; i += 1) {
+    const a = animals[i];
+    const bounds = boundsList[i];
+    const u = normU[i];
+    const v = normV[i];
+    const myThird = u < 1 / 3 ? 0 : u < 2 / 3 ? 1 : 2;
+
+    let sepU = 0;
+    let sepV = 0;
+    let sepZ = 0;
+
+    if (count > 1) {
+      for (let j = 0; j < count; j += 1) {
+        if (i === j) {
+          continue;
+        }
+        const other = animals[j];
+        const du = u - normU[j];
+        const dv = v - normV[j];
+        const dz = (a.swimmer.z - other.swimmer.z) / depthSpan;
+        const distSq =
+          (du / 0.16) * (du / 0.16) +
+          (dv / 0.24) * (dv / 0.24) +
+          (dz / 0.32) * (dz / 0.32);
+        if (distSq < 1) {
+          const weight = 1 - Math.sqrt(distSq);
+          const tie = i < j ? -1 : 1;
+          sepU += (Math.abs(du) > 1e-4 ? Math.sign(du) : tie) * weight;
+          sepV += (Math.abs(dv) > 1e-4 ? Math.sign(dv) : tie) * weight;
+          sepZ += (Math.abs(dz) > 1e-4 ? Math.sign(dz) : -tie) * weight;
+        }
+      }
+    }
+
+    // 1. Gentle depth drift toward this animal's drifting target z + soft separation.
+    const nextDepthPhase = reduced
+      ? a.depthPhase
+      : wrapTwoPi(a.depthPhase + a.depthFreq * subDt);
+    let nextDepthHomeZ = a.depthHomeZ;
+    let nextZ = a.swimmer.z;
+
+    if (!reduced) {
+      const targetZ = clamp(
+        nextDepthHomeZ + Math.sin(nextDepthPhase) * a.depthAmp,
+        env.minDepthZ,
+        env.maxDepthZ,
+      );
+      const relax = 1 - Math.exp(-subDt / 2.2);
+      nextZ += (targetZ - nextZ) * relax + clamp(sepZ, -1, 1) * 0.42 * subDt;
+    }
+
+    // 2. Horizontal spreading across the tank thirds.
+    let speedMult = reduced ? TANK_REDUCED_MOTION_SPEED_SCALE : 1;
+    let nextHeading: SwimHeading = a.swimmer.heading;
+    let nextTurnProgress = a.swimmer.turnProgress;
+    let nextCooldown = Math.max(0, a.steerTurnCooldown - subDt);
+
+    if (count >= 3) {
+      const myShare = shares[myThird];
+      const crowdDir: SwimHeading = leastCenterU >= u ? 1 : -1;
+      const overcrowd = Math.max(0, myShare - 0.36);
+      const horizPressure =
+        crowdDir * overcrowd * 2.4 + clamp(sepU, -1, 1) * 0.28;
+      const aligned = horizPressure * nextHeading;
+      const spreadFactor = clamp(1 + aligned * 0.45, 0.72, 1.5);
+      speedMult *= spreadFactor;
+
+      if (
+        !reduced &&
+        myShare > 0.46 &&
+        nextHeading !== crowdDir &&
+        nextTurnProgress >= 0.999 &&
+        nextCooldown <= 0
+      ) {
+        nextHeading = crowdDir;
+        nextTurnProgress = 0;
+        nextCooldown = 2.4 + (i % 5) * 0.32;
+      }
+    }
+
+    // 3. Gentle vertical spreading while staying inside floor-cleared bounds.
+    let nextBaseY = a.swimmer.baseY;
+    if (!reduced) {
+      nextBaseY += clamp(sepV, -1, 1) * 0.5 * subDt;
+    }
+
+    // 4. Steer away from the QR card when near the front.
+    if (paddedQr && nextZ >= QR_STEER_FRONT_Z) {
+      const boxNow = projectAnimalScreenBox(
+        env,
+        a.swimmer.x,
+        a.swimmer.y,
+        nextZ,
+        a.width,
+        a.height,
+      );
+      const inQrNow = rectsOverlap(boxNow, paddedQr);
+
+      const lookAheadX =
+        a.swimmer.x + nextHeading * a.swimmer.speed * speedMult * 0.85;
+      const boxAhead = projectAnimalScreenBox(
+        env,
+        lookAheadX,
+        a.swimmer.y,
+        nextZ,
+        a.width,
+        a.height,
+      );
+      const approachingQr =
+        !inQrNow && nextHeading === 1 && rectsOverlap(boxAhead, paddedQr);
+
+      const distance = Math.max(0.1, env.cameraZ - nextZ);
+      const pxPerUnit = vh / (2 * distance * tanHalfFov);
+      const qrWorldTop = (vh / 2 - paddedQr.top) / pxPerUnit;
+      const safeAboveY = Math.min(
+        bounds.maxY,
+        qrWorldTop + a.height * 0.55,
+      );
+
+      if (inQrNow) {
+        const retreatRate = reduced ? 2.8 : 4.6;
+        nextZ -= retreatRate * subDt;
+        nextDepthHomeZ = Math.min(nextDepthHomeZ, QR_STEER_FRONT_Z - 1.0);
+
+        if (nextBaseY < safeAboveY) {
+          nextBaseY = Math.min(
+            safeAboveY,
+            nextBaseY + (reduced ? 1.4 : 2.8) * subDt,
+          );
+        }
+
+        if (
+          !reduced &&
+          nextHeading === 1 &&
+          nextTurnProgress >= 0.999 &&
+          nextCooldown <= 0
+        ) {
+          nextHeading = -1;
+          nextTurnProgress = 0;
+          nextCooldown = 1.6;
+        }
+
+        if (!reduced && nextHeading === -1) {
+          speedMult = Math.max(speedMult, 1.3);
+        }
+      } else if (approachingQr && !reduced) {
+        nextZ -= 2.4 * subDt;
+        if (nextBaseY < safeAboveY) {
+          nextBaseY = Math.min(safeAboveY, nextBaseY + 1.8 * subDt);
+        }
+      }
+    }
+
+    nextZ = clamp(nextZ, env.minDepthZ, env.maxDepthZ);
+    nextDepthHomeZ = clamp(nextDepthHomeZ, env.minDepthZ, env.maxDepthZ);
+
+    const nextBounds = getTankBoundsAtDepth(env, nextZ, a.width, a.height);
+    const activeBobAmp = reduced ? 0 : a.swimmer.bobAmplitude;
+    const minBaseY = Math.min(
+      nextBounds.maxY,
+      nextBounds.minY + activeBobAmp,
+    );
+    const maxBaseY = Math.max(
+      minBaseY,
+      nextBounds.maxY - activeBobAmp,
+    );
+    nextBaseY = clamp(nextBaseY, minBaseY, maxBaseY);
+
+    const swimmerInput: TurningSwimmerState = {
+      ...a.swimmer,
+      z: nextZ,
+      baseY: nextBaseY,
+      heading: nextHeading,
+      turnProgress: nextTurnProgress,
+      turn: computeTurn(nextHeading, nextTurnProgress),
+      speed: a.swimmer.speed * speedMult,
+      bobAmplitude: activeBobAmp,
+    };
+
+    const stepped = stepTurningSwimmer(swimmerInput, subDt, nextBounds);
+    const restoredSwimmer: TurningSwimmerState = {
+      ...stepped,
+      z: nextZ,
+      speed: a.swimmer.speed,
+      bobAmplitude: a.swimmer.bobAmplitude,
+    };
+
+    nextAnimals[i] = {
+      ...a,
+      swimmer: restoredSwimmer,
+      depthHomeZ: nextDepthHomeZ,
+      depthPhase: nextDepthPhase,
+      steerTurnCooldown: nextCooldown,
+    };
+  }
+
+  return nextAnimals;
+}
+
+/**
+ * Advances all swimming animals in the tank by `dt` seconds without mutating inputs.
+ * Handles depth drift, floor clearance, crowd spreading, and front QR card avoidance.
+ * Subdivides long steps so one long step gives nearly the same result as many short steps.
+ */
+export function stepTankAnimals(
+  animals: readonly TankAnimalState[],
+  dt: number,
+  env: Readonly<TankEnvironment>,
+): TankAnimalState[] {
+  const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+  if (safeDt === 0 || animals.length === 0) {
+    return [...animals];
+  }
+
+  const substeps = Math.max(1, Math.ceil(safeDt / MAX_MOTION_SUBSTEP));
+  const subDt = safeDt / substeps;
+
+  let current: TankAnimalState[] = [...animals];
+  for (let s = 0; s < substeps; s += 1) {
+    current = stepTankSubstep(current, subDt, env);
+  }
+  return current;
+}
