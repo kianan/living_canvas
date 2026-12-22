@@ -1,0 +1,93 @@
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function createIconRoot(className: string): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "24");
+  svg.setAttribute("height", "24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  svg.setAttribute("class", className);
+  return svg;
+}
+
+function appendPath(
+  svg: SVGSVGElement,
+  d: string,
+  attrs: Record<string, string> = {},
+): void {
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", d);
+  for (const [key, value] of Object.entries(attrs)) {
+    path.setAttribute(key, value);
+  }
+  svg.append(path);
+}
+
+export function createBrushIcon(): SVGSVGElement {
+  const svg = createIconRoot("btn-icon tool-icon");
+  const strokeAttrs = {
+    stroke: "currentColor",
+    "stroke-width": "2",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+  };
+  appendPath(
+    svg,
+    "M18.6 3.4a2.12 2.12 0 0 1 3 3l-8.4 8.4-3-3 8.4-8.4Z",
+    strokeAttrs,
+  );
+  appendPath(svg, "M11.6 10.4l3 3", strokeAttrs);
+  appendPath(
+    svg,
+    "M10.2 11.8c-2 .4-3.6 2-4 4.1-.3 1.4-1 2.4-2.2 3.1 1.6 1 3.6 1.2 5.4.7 2.2-.6 3.7-2.5 3.8-4.9l-3-3Z",
+    {
+      ...strokeAttrs,
+      fill: "currentColor",
+      "fill-opacity": "0.2",
+    },
+  );
+  return svg;
+}
+
+export function createClearIcon(): SVGSVGElement {
+  const svg = createIconRoot("btn-icon clear-icon");
+  const strokeAttrs = {
+    stroke: "currentColor",
+    "stroke-width": "2",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+  };
+  appendPath(svg, "M4 7h16", strokeAttrs);
+  appendPath(svg, "M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2", strokeAttrs);
+  appendPath(
+    svg,
+    "M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12",
+    strokeAttrs,
+  );
+  appendPath(svg, "M10 11v6", strokeAttrs);
+  appendPath(svg, "M14 11v6", strokeAttrs);
+  return svg;
+}
+
+export function createSendIcon(): SVGSVGElement {
+  const svg = createIconRoot("btn-icon send-icon");
+  appendPath(
+    svg,
+    "M15 6c3.8 0 6.8 2.6 8 6-1.2 3.4-4.2 6-8 6-3.3 0-6-1.8-7.5-4.3L3 16.5V7.5l4.5 2.8C9 7.8 11.7 6 15 6Z",
+    {
+      stroke: "currentColor",
+      "stroke-width": "2",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+    },
+  );
+  const eye = document.createElementNS(SVG_NS, "circle");
+  eye.setAttribute("cx", "17.5");
+  eye.setAttribute("cy", "10.8");
+  eye.setAttribute("r", "1.3");
+  eye.setAttribute("fill", "currentColor");
+  svg.append(eye);
+  return svg;
+}
