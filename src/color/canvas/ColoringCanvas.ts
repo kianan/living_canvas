@@ -11,10 +11,19 @@ import {
   countNonZeroAlpha,
   diffPixelBuffers,
 } from "./history";
+import {
+  DEFAULT_BLEED_RADIUS,
+  DEFAULT_SNAP_RADIUS,
+  expandRegions,
+  findNearestRegion,
+  labelRegions,
+  type ExpandedRegionMap,
+  type RegionMap,
+} from "./regions";
 
 export { CANVAS_SIZE, clientToCanvasPoint, type Point, type RectLike };
 
-export type CanvasTool = "brush" | "eraser";
+export type CanvasTool = "brush" | "fill" | "eraser";
 export type RgbaPixel = [number, number, number, number];
 
 export interface ExportPngOptions {
@@ -34,6 +43,32 @@ const DEFAULT_COLOR = "#ef4444";
 const DEFAULT_BRUSH_SIZE = 36;
 const EXPORT_PADDING = 8;
 const STROKE_BOUNDS_PAD = 4;
+const FILL_MAX_MOVE_PX = 24;
+
+function parseHexColor(color: string): RgbaPixel | null {
+  const trimmed = color.trim();
+  if (!trimmed.startsWith("#")) {
+    return null;
+  }
+  const hex = trimmed.slice(1);
+  if (hex.length === 6 && /^[0-9a-fA-F]{6}$/.test(hex)) {
+    return [
+      Number.parseInt(hex.slice(0, 2), 16),
+      Number.parseInt(hex.slice(2, 4), 16),
+      Number.parseInt(hex.slice(4, 6), 16),
+      255,
+    ];
+  }
+  if (hex.length === 3 && /^[0-9a-fA-F]{3}$/.test(hex)) {
+    return [
+      Number.parseInt(hex[0] + hex[0], 16),
+      Number.parseInt(hex[1] + hex[1], 16),
+      Number.parseInt(hex[2] + hex[2], 16),
+      255,
+    ];
+  }
+  return null;
+}
 
 export function parseTemplateSvg(svgString: string): ParsedTemplateSvg {
   const parser = new DOMParser();
@@ -169,6 +204,10 @@ export class ColoringCanvas {
   private enabled = true;
   private destroyed = false;
   private lastProcessedEvent: Event | null = null;
+  private regionMap: RegionMap | null = null;
+  private expandedRegions: ExpandedRegionMap | null = null;
+  private fillStartPoint: Point | null = null;
+  private fillExceededMoveThreshold = false;
 
   constructor(
     svgString: string,
@@ -214,6 +253,7 @@ export class ColoringCanvas {
       }
       this.outlineCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
       this.outlineCtx.drawImage(img, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      this.buildRegions();
     });
 
     this.container.addEventListener("pointerdown", this.handlePointerDown);
@@ -249,9 +289,14 @@ export class ColoringCanvas {
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled && this.activePointerId !== null) {
-      this.commitStroke();
+      const wasStroke = this.activeTool !== "fill";
+      if (wasStroke) {
+        this.commitStroke();
+      }
       this.releaseActivePointer();
-      this.onChange?.();
+      if (wasStroke) {
+        this.onChange?.();
+      }
     }
   }
 
@@ -370,6 +415,111 @@ export class ColoringCanvas {
     return [data[0], data[1], data[2], data[3]];
   }
 
+  public regionCount(): number {
+    return this.regionMap?.count ?? 0;
+  }
+
+  public regionAt(x: number, y: number): number {
+    if (!this.regionMap || !Number.isFinite(x) || !Number.isFinite(y)) {
+      return 0;
+    }
+    const px = Math.floor(x);
+    const py = Math.floor(y);
+    if (px < 0 || py < 0 || px >= CANVAS_SIZE || py >= CANVAS_SIZE) {
+      return 0;
+    }
+    return this.regionMap.labels[py * CANVAS_SIZE + px];
+  }
+
+  public fillAt(x: number, y: number): boolean {
+    if (
+      this.destroyed ||
+      !this.enabled ||
+      this.activePointerId !== null ||
+      !this.regionMap ||
+      !this.expandedRegions
+    ) {
+      return false;
+    }
+
+    const regionId = findNearestRegion(
+      this.regionMap,
+      x,
+      y,
+      DEFAULT_SNAP_RADIUS,
+    );
+    if (regionId === 0) {
+      return false;
+    }
+
+    const bounds = this.expandedRegions.bounds[regionId - 1];
+    if (!bounds) {
+      return false;
+    }
+
+    const rect = {
+      x: bounds.minX,
+      y: bounds.minY,
+      width: bounds.maxX - bounds.minX + 1,
+      height: bounds.maxY - bounds.minY + 1,
+    };
+    const [r, g, b, a] = this.resolveFillRgba();
+    const before = this.paintCtx.getImageData(
+      rect.x,
+      rect.y,
+      rect.width,
+      rect.height,
+    );
+    const after = this.paintCtx.createImageData(rect.width, rect.height);
+    after.data.set(before.data);
+
+    const expandedLabels = this.expandedRegions.labels;
+    const beforeData = before.data;
+    const afterData = after.data;
+    let changed = false;
+    let nonZeroDelta = 0;
+
+    for (let ry = 0; ry < rect.height; ry += 1) {
+      const globalRow = (rect.y + ry) * CANVAS_SIZE + rect.x;
+      const localRow = ry * rect.width * 4;
+      for (let rx = 0; rx < rect.width; rx += 1) {
+        if (expandedLabels[globalRow + rx] !== regionId) {
+          continue;
+        }
+        const offset = localRow + rx * 4;
+        const br = beforeData[offset];
+        const bg = beforeData[offset + 1];
+        const bb = beforeData[offset + 2];
+        const ba = beforeData[offset + 3];
+        if (br !== r || bg !== g || bb !== b || ba !== a) {
+          changed = true;
+          if (ba === 0 && a !== 0) {
+            nonZeroDelta += 1;
+          } else if (ba !== 0 && a === 0) {
+            nonZeroDelta -= 1;
+          }
+          afterData[offset] = r;
+          afterData[offset + 1] = g;
+          afterData[offset + 2] = b;
+          afterData[offset + 3] = a;
+        }
+      }
+    }
+
+    if (!changed) {
+      return false;
+    }
+
+    this.paintCtx.putImageData(after, rect.x, rect.y);
+    this.paintedPixelCount = Math.max(
+      0,
+      this.paintedPixelCount + nonZeroDelta,
+    );
+    this.history.push({ rect, before, after });
+    this.onChange?.();
+    return true;
+  }
+
   public async exportPng({
     maxSize = CANVAS_SIZE,
   }: ExportPngOptions = {}): Promise<Blob> {
@@ -457,6 +607,8 @@ export class ColoringCanvas {
     this.hasMoved = false;
     this.resetStrokeBounds();
     this.strokePaintedInSession = false;
+    this.fillStartPoint = null;
+    this.fillExceededMoveThreshold = false;
 
     this.container.removeEventListener("pointerdown", this.handlePointerDown);
     this.container.removeEventListener("pointermove", this.handlePointerMove);
@@ -468,6 +620,54 @@ export class ColoringCanvas {
     window.removeEventListener("pointermove", this.handlePointerMove);
     window.removeEventListener("pointerup", this.handlePointerUp);
     window.removeEventListener("pointercancel", this.handlePointerCancel);
+  }
+
+  private buildRegions(): void {
+    const total = CANVAS_SIZE * CANVAS_SIZE;
+    const outlineRgba = this.outlineCtx.getImageData(
+      0,
+      0,
+      CANVAS_SIZE,
+      CANVAS_SIZE,
+    ).data;
+    const paperRgba = this.paperCtx.getImageData(
+      0,
+      0,
+      CANVAS_SIZE,
+      CANVAS_SIZE,
+    ).data;
+
+    const outlineAlpha = new Uint8Array(total);
+    const insideAlpha = new Uint8Array(total);
+    for (let i = 0; i < total; i += 1) {
+      outlineAlpha[i] = outlineRgba[i * 4 + 3];
+      insideAlpha[i] = paperRgba[i * 4 + 3] === 255 ? 255 : 0;
+    }
+
+    const regionMap = labelRegions({
+      outlineAlpha,
+      insideAlpha,
+      width: CANVAS_SIZE,
+      height: CANVAS_SIZE,
+    });
+    this.regionMap = regionMap;
+    this.expandedRegions = expandRegions(
+      regionMap,
+      insideAlpha,
+      DEFAULT_BLEED_RADIUS,
+    );
+  }
+
+  private resolveFillRgba(): RgbaPixel {
+    const parsed = parseHexColor(this.color);
+    if (parsed) {
+      return parsed;
+    }
+    this.snapshotCtx.clearRect(0, 0, 1, 1);
+    this.snapshotCtx.fillStyle = this.color;
+    this.snapshotCtx.fillRect(0, 0, 1, 1);
+    const { data } = this.snapshotCtx.getImageData(0, 0, 1, 1);
+    return [data[0], data[1], data[2], data[3]];
   }
 
   private toCanvasPoint(clientX: number, clientY: number): Point {
@@ -612,6 +812,8 @@ export class ColoringCanvas {
     this.hasMoved = false;
     this.resetStrokeBounds();
     this.strokePaintedInSession = false;
+    this.fillStartPoint = null;
+    this.fillExceededMoveThreshold = false;
   }
 
   private isActivePointerEvent(event: PointerEvent): boolean {
@@ -648,11 +850,18 @@ export class ColoringCanvas {
       // Synthetic PointerEvents may throw on setPointerCapture; ignore.
     }
 
+    const point = this.toCanvasPoint(event.clientX, event.clientY);
+
+    if (this.activeTool === "fill") {
+      this.fillStartPoint = point;
+      this.fillExceededMoveThreshold = false;
+      return;
+    }
+
     // Copy the paint layer to the offscreen snapshot without a CPU readback.
     this.snapshotCtx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
     this.snapshotCtx.drawImage(this.paintCanvas, 0, 0);
 
-    const point = this.toCanvasPoint(event.clientX, event.clientY);
     this.lastPoint = point;
     this.lastMidPoint = point;
     this.hasMoved = false;
@@ -696,6 +905,42 @@ export class ColoringCanvas {
     ) {
       return;
     }
+
+    if (this.activeTool === "fill") {
+      if (!this.fillStartPoint) {
+        return;
+      }
+      if (event.cancelable) {
+        event.preventDefault();
+      }
+      if (!this.fillExceededMoveThreshold) {
+        const rect = this.container.getBoundingClientRect();
+        const coalesced =
+          typeof event.getCoalescedEvents === "function"
+            ? event.getCoalescedEvents()
+            : [];
+        const samples = coalesced.length > 0 ? coalesced : [event];
+        const thresholdSq = FILL_MAX_MOVE_PX * FILL_MAX_MOVE_PX;
+        for (let i = 0; i < samples.length; i += 1) {
+          const sample = samples[i];
+          const samplePoint = clientToCanvasPoint(
+            sample.clientX,
+            sample.clientY,
+            rect,
+            CANVAS_SIZE,
+            CANVAS_SIZE,
+          );
+          const dx = samplePoint.x - this.fillStartPoint.x;
+          const dy = samplePoint.y - this.fillStartPoint.y;
+          if (dx * dx + dy * dy >= thresholdSq) {
+            this.fillExceededMoveThreshold = true;
+            break;
+          }
+        }
+      }
+      return;
+    }
+
     if (!this.lastPoint || !this.lastMidPoint) {
       return;
     }
@@ -764,6 +1009,22 @@ export class ColoringCanvas {
       return;
     }
 
+    if (this.activeTool === "fill") {
+      const upPoint = this.toCanvasPoint(event.clientX, event.clientY);
+      const start = this.fillStartPoint;
+      let movedTooFar = this.fillExceededMoveThreshold || start === null;
+      if (!movedTooFar && start !== null) {
+        const dx = upPoint.x - start.x;
+        const dy = upPoint.y - start.y;
+        movedTooFar = dx * dx + dy * dy >= FILL_MAX_MOVE_PX * FILL_MAX_MOVE_PX;
+      }
+      this.releaseActivePointer();
+      if (!movedTooFar) {
+        this.fillAt(upPoint.x, upPoint.y);
+      }
+      return;
+    }
+
     if (this.hasMoved && this.lastPoint && this.lastMidPoint) {
       this.drawLine(this.lastMidPoint, this.lastPoint);
     }
@@ -780,6 +1041,11 @@ export class ColoringCanvas {
     this.lastProcessedEvent = event;
 
     if (this.destroyed || !this.isActivePointerEvent(event)) {
+      return;
+    }
+
+    if (this.activeTool === "fill") {
+      this.releaseActivePointer();
       return;
     }
 
