@@ -1,8 +1,53 @@
 import { z } from "zod";
 
 export const DISPLAY_SETTINGS_STORAGE_KEY = "lc.displaySettings";
+export const ANIMALS_STAY_STORAGE_KEY = "lc.animalsStay";
 export const MAX_AQUARIUM_NAME_LENGTH = 30;
 export const DEFAULT_AQUARIUM_HEADING = "Aquarium";
+
+export const ANIMALS_STAY_OPTIONS = [
+  { value: "full", label: "Until the tank is full", durationMs: null },
+  { value: 5, label: "5 minutes", durationMs: 5 * 60_000 },
+  { value: 15, label: "15 minutes", durationMs: 15 * 60_000 },
+  { value: 30, label: "30 minutes", durationMs: 30 * 60_000 },
+  { value: 60, label: "1 hour", durationMs: 60 * 60_000 },
+] as const;
+
+export type AnimalsStayChoice = (typeof ANIMALS_STAY_OPTIONS)[number]["value"];
+
+export const animalsStaySchema = z.union([
+  z.literal("full"),
+  z.literal(5),
+  z.literal(15),
+  z.literal(30),
+  z.literal(60),
+]);
+
+export const animalsStaySettingsFieldSchemas = {
+  animalsStay: animalsStaySchema,
+};
+
+export const animalsStaySettingsSchema = z.object(
+  animalsStaySettingsFieldSchemas,
+);
+
+export type AnimalsStaySettings = z.infer<typeof animalsStaySettingsSchema>;
+
+export type AnimalsStaySettingsStore = SettingsStore<AnimalsStaySettings>;
+
+export const DEFAULT_ANIMALS_STAY_SETTINGS: Readonly<AnimalsStaySettings> =
+  Object.freeze({
+    animalsStay: "full",
+  });
+
+export function getAnimalsStayDurationMs(
+  choice: AnimalsStayChoice,
+): number | null {
+  if (choice === "full") {
+    return null;
+  }
+  return choice * 60_000;
+}
 
 export type SettingsStorage = Pick<Storage, "getItem" | "setItem">;
 
@@ -252,5 +297,27 @@ export function createDisplaySettingsStore(
     storageKey: DISPLAY_SETTINGS_STORAGE_KEY,
     schemas: displaySettingsFieldSchemas,
     defaults: DEFAULT_DISPLAY_SETTINGS,
+  });
+}
+
+export function loadAnimalsStaySettings(
+  storage: SettingsStorage = getSafeSettingsStorage(),
+): AnimalsStaySettings {
+  return loadSettingsFromStorage(
+    storage,
+    ANIMALS_STAY_STORAGE_KEY,
+    animalsStaySettingsFieldSchemas,
+    DEFAULT_ANIMALS_STAY_SETTINGS,
+  );
+}
+
+export function createAnimalsStaySettingsStore(
+  storage: SettingsStorage = getSafeSettingsStorage(),
+): AnimalsStaySettingsStore {
+  return createSettingsStore({
+    storage,
+    storageKey: ANIMALS_STAY_STORAGE_KEY,
+    schemas: animalsStaySettingsFieldSchemas,
+    defaults: DEFAULT_ANIMALS_STAY_SETTINGS,
   });
 }

@@ -1,5 +1,8 @@
 import {
+  ANIMALS_STAY_OPTIONS,
   MAX_AQUARIUM_NAME_LENGTH,
+  type AnimalsStayChoice,
+  type AnimalsStaySettingsStore,
   type DisplaySettingsStore,
 } from "./settings";
 import {
@@ -16,11 +19,19 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const MENU_ID = "display-settings-menu";
 const TITLE_ID = "display-settings-title";
 const NAME_INPUT_ID = "aquarium-name-input";
+const STAY_LABEL_ID = "animals-stay-label";
+
+export const CLEAR_CONFIRM_MS = 4_000;
+export const CLEAR_BUTTON_LABEL = "Clear all animals";
+export const CLEAR_BUTTON_CONFIRM_LABEL = "Tap again to clear";
 
 export interface DisplaySettingsMenuOptions {
   readonly container: HTMLElement;
   readonly settings: DisplaySettingsStore;
+  readonly staySettings?: AnimalsStaySettingsStore;
+  readonly onClearAllAnimals?: () => void;
   readonly revealDurationMs?: number;
+  readonly clearConfirmDurationMs?: number;
 }
 
 export interface DisplaySettingsMenu {
@@ -100,12 +111,16 @@ function getFocusableElements(root: HTMLElement): HTMLElement[] {
 export function createDisplaySettingsMenu(
   options: DisplaySettingsMenuOptions,
 ): DisplaySettingsMenu {
-  const { container, settings } = options;
+  const { container, settings, staySettings, onClearAllAnimals } = options;
   const revealDurationMs = options.revealDurationMs ?? SETTINGS_REVEAL_MS;
+  const clearConfirmDurationMs =
+    options.clearConfirmDurationMs ?? CLEAR_CONFIRM_MS;
 
   let visibilityState: GearVisibilityState = createGearVisibilityState();
   let gearShown = false;
   let hideTimerId: number | null = null;
+  let clearConfirmTimerId: number | null = null;
+  let clearConfirming = false;
   let returnFocusTarget: HTMLElement | null = null;
   let pointerDownInsideMenu = false;
   let disposed = false;
@@ -168,8 +183,85 @@ export function createDisplaySettingsMenu(
   nameInput.value = settings.get().aquariumName;
 
   nameField.append(nameLabel, nameInput);
-  menu.append(header, nameField);
+
+  const stayField = document.createElement("div");
+  stayField.className = "settings-field";
+
+  const stayLabel = document.createElement("span");
+  stayLabel.id = STAY_LABEL_ID;
+  stayLabel.className = "settings-label";
+  stayLabel.textContent = "Animals stay";
+
+  const stayGroup = document.createElement("div");
+  stayGroup.className = "settings-stay-options";
+  stayGroup.dataset.testid = "animals-stay-group";
+  stayGroup.setAttribute("role", "group");
+  stayGroup.setAttribute("aria-labelledby", STAY_LABEL_ID);
+
+  const stayButtons = new Map<AnimalsStayChoice, HTMLButtonElement>();
+  const stayButtonHandlers: Array<{
+    button: HTMLButtonElement;
+    handler: () => void;
+  }> = [];
+
+  const syncStaySelection = (selected: AnimalsStayChoice): void => {
+    for (const [value, button] of stayButtons) {
+      const isSelected = value === selected;
+      button.classList.toggle("is-selected", isSelected);
+      button.setAttribute("aria-pressed", isSelected ? "true" : "false");
+    }
+  };
+
+  for (const option of ANIMALS_STAY_OPTIONS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className =
+      option.value === "full"
+        ? "settings-stay-option is-full-span"
+        : "settings-stay-option";
+    button.dataset.testid = `animals-stay-${String(option.value)}`;
+    button.textContent = option.label;
+    const handler = (): void => {
+      if (disposed) {
+        return;
+      }
+      if (staySettings) {
+        staySettings.update({ animalsStay: option.value });
+      } else {
+        syncStaySelection(option.value);
+      }
+    };
+    button.addEventListener("click", handler);
+    stayButtons.set(option.value, button);
+    stayButtonHandlers.push({ button, handler });
+    stayGroup.append(button);
+  }
+
+  syncStaySelection(staySettings ? staySettings.get().animalsStay : "full");
+  stayField.append(stayLabel, stayGroup);
+
+  const actionsSection = document.createElement("div");
+  actionsSection.className = "settings-actions";
+
+  const clearButton = document.createElement("button");
+  clearButton.type = "button";
+  clearButton.className = "settings-danger-button";
+  clearButton.dataset.testid = "clear-all-animals";
+  clearButton.textContent = CLEAR_BUTTON_LABEL;
+  actionsSection.append(clearButton);
+
+  menu.append(header, nameField, stayField, actionsSection);
   container.append(gearButton, menu);
+
+  const resetClearConfirm = (): void => {
+    if (clearConfirmTimerId !== null) {
+      window.clearTimeout(clearConfirmTimerId);
+      clearConfirmTimerId = null;
+    }
+    clearConfirming = false;
+    clearButton.textContent = CLEAR_BUTTON_LABEL;
+    clearButton.classList.remove("is-confirming");
+  };
 
   const clearHideTimer = (): void => {
     if (hideTimerId !== null) {
@@ -252,6 +344,8 @@ export function createDisplaySettingsMenu(
       return;
     }
 
+    resetClearConfirm();
+
     const targetToRestore = returnFocusTarget;
     returnFocusTarget = null;
     const revealOnClose = targetToRestore === gearButton;
@@ -311,6 +405,25 @@ export function createDisplaySettingsMenu(
       nameInput.value = nextName;
     }
     settings.update({ aquariumName: nextName });
+  };
+
+  const handleClearClick = (): void => {
+    if (disposed) {
+      return;
+    }
+    if (!clearConfirming) {
+      clearConfirming = true;
+      clearButton.textContent = CLEAR_BUTTON_CONFIRM_LABEL;
+      clearButton.classList.add("is-confirming");
+      clearConfirmTimerId = window.setTimeout(() => {
+        clearConfirmTimerId = null;
+        resetClearConfirm();
+      }, clearConfirmDurationMs);
+      return;
+    }
+
+    resetClearConfirm();
+    onClearAllAnimals?.();
   };
 
   const handleMouseActivity = (): void => {
@@ -404,9 +517,14 @@ export function createDisplaySettingsMenu(
     }
   });
 
+  const unsubscribeStaySettings = staySettings?.onChange((next) => {
+    syncStaySelection(next.animalsStay);
+  });
+
   gearButton.addEventListener("click", handleGearClick);
   closeButton.addEventListener("click", handleCloseClick);
   nameInput.addEventListener("input", handleNameInput);
+  clearButton.addEventListener("click", handleClearClick);
   menu.addEventListener("keydown", handleMenuKeyDown);
   window.addEventListener("mousemove", handleMouseActivity, { passive: true });
   window.addEventListener("pointermove", handlePointerMove, { passive: true });
@@ -431,10 +549,16 @@ export function createDisplaySettingsMenu(
       }
       disposed = true;
       clearHideTimer();
+      resetClearConfirm();
       unsubscribeSettings();
+      unsubscribeStaySettings?.();
       gearButton.removeEventListener("click", handleGearClick);
       closeButton.removeEventListener("click", handleCloseClick);
       nameInput.removeEventListener("input", handleNameInput);
+      clearButton.removeEventListener("click", handleClearClick);
+      for (const { button, handler } of stayButtonHandlers) {
+        button.removeEventListener("click", handler);
+      }
       menu.removeEventListener("keydown", handleMenuKeyDown);
       window.removeEventListener("mousemove", handleMouseActivity);
       window.removeEventListener("pointermove", handlePointerMove);

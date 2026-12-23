@@ -11,13 +11,16 @@ import { isTestMode, registerTestHooks } from "../shared/testHooks";
 import { loadTheme } from "../shared/theme";
 import { getTransport } from "../shared/transport";
 import { createPointerHider, toggleFullscreen } from "./pointerHide";
+import { createReleasedStore } from "./releasedStore";
 import {
   createDisplayScene,
   WEBGL_FALLBACK_MESSAGE,
   type DisplayScene,
 } from "./scene";
 import {
+  createAnimalsStaySettingsStore,
   createDisplaySettingsStore,
+  getAnimalsStayDurationMs,
   resolveAquariumHeading,
 } from "./settings";
 import { createDisplaySettingsMenu } from "./settingsMenu";
@@ -59,9 +62,27 @@ function showWebGLFallback(): void {
   fallback.textContent = WEBGL_FALLBACK_MESSAGE;
 }
 
+function getSafeLocalStorage(): SessionStorage {
+  try {
+    return window.localStorage;
+  } catch {
+    return {
+      getItem: () => null,
+      setItem: () => {
+        // Ignore when localStorage is inaccessible.
+      },
+    };
+  }
+}
+
+const storage = getSafeLocalStorage();
+const settingsStore = createDisplaySettingsStore(storage);
+const staySettingsStore = createAnimalsStaySettingsStore(storage);
+const releasedStore = createReleasedStore({ storage });
+
 let activeScene: DisplayScene | null = null;
 let pageDisposed = false;
-const tankSync = new DisplayTankSync(() => getTransport());
+const tankSync = new DisplayTankSync(() => getTransport(), releasedStore);
 const wakeLock = createWakeLockController();
 const pointerHider = createPointerHider();
 
@@ -75,7 +96,14 @@ async function initTheme(target: HTMLElement): Promise<void> {
     document.body.style.background = `linear-gradient(180deg, ${theme.background.top} 0%, ${theme.background.bottom} 100%)`;
 
     activeScene?.dispose();
-    activeScene = createDisplayScene(document.body, theme);
+    activeScene = createDisplayScene(document.body, theme, {
+      stayDurationMs: getAnimalsStayDurationMs(
+        staySettingsStore.get().animalsStay,
+      ),
+      onAnimalReleased: (ids) => {
+        tankSync.recordReleased(ids);
+      },
+    });
     if (activeScene) {
       registerTestHooks({ display: activeScene.getTestHook() });
       tankSync.attachTarget(activeScene);
@@ -90,19 +118,6 @@ async function initTheme(target: HTMLElement): Promise<void> {
 }
 
 void initTheme(themeTitle);
-
-function getSafeLocalStorage(): SessionStorage {
-  try {
-    return window.localStorage;
-  } catch {
-    return {
-      getItem: () => null,
-      setItem: () => {
-        // Ignore when localStorage is inaccessible.
-      },
-    };
-  }
-}
 
 function getOrCreateQrElements(): {
   qrLink: HTMLAnchorElement;
@@ -188,9 +203,6 @@ export function onSessionChange(listener: SessionChangeListener): () => void {
   };
 }
 
-const storage = getSafeLocalStorage();
-const settingsStore = createDisplaySettingsStore(storage);
-
 const applyAquariumHeading = (aquariumName: string): void => {
   heading.textContent = resolveAquariumHeading(aquariumName, page.heading);
 };
@@ -200,9 +212,17 @@ const unsubscribeSettings = settingsStore.onChange((next) => {
   applyAquariumHeading(next.aquariumName);
 });
 
+const unsubscribeStaySettings = staySettingsStore.onChange((next) => {
+  activeScene?.setStayDurationMs(getAnimalsStayDurationMs(next.animalsStay));
+});
+
 const settingsMenu = createDisplaySettingsMenu({
   container: document.body,
   settings: settingsStore,
+  staySettings: staySettingsStore,
+  onClearAllAnimals: () => {
+    tankSync.clearCurrentTank();
+  },
 });
 
 const { qrLink, qrImage, joinUrlEl } = getOrCreateQrElements();
@@ -282,6 +302,7 @@ const handlePageHide = (): void => {
   window.removeEventListener("keydown", handleKeyDown);
   window.removeEventListener("pagehide", handlePageHide);
   unsubscribeSettings();
+  unsubscribeStaySettings();
   settingsMenu.dispose();
   pointerHider.dispose();
   wakeLock.dispose();

@@ -60,6 +60,22 @@ export class MemoryStore implements DrawingStore {
   async count(sessionId: string): Promise<number> {
     return this.sessions.get(sessionId)?.length ?? 0;
   }
+
+  async removeOldest(sessionId: string, keep: number): Promise<number> {
+    const entries = this.sessions.get(sessionId);
+    if (entries === undefined || entries.length === 0) {
+      return 0;
+    }
+
+    const safeKeep = Number.isFinite(keep) ? Math.max(0, Math.floor(keep)) : 0;
+    if (entries.length <= safeKeep) {
+      return 0;
+    }
+
+    const removeCount = entries.length - safeKeep;
+    entries.splice(0, removeCount);
+    return removeCount;
+  }
 }
 
 export function createMemoryStore(): MemoryStore {

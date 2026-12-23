@@ -229,10 +229,15 @@ export function createDrawingsHandler({
             Math.max(MAX_DRAWINGS_PER_TANK, currentCount),
           );
           const alreadyStored = existingDrawings.find((d) => d.id === id);
-          if (alreadyStored === undefined) {
+          if (alreadyStored !== undefined) {
+            return jsonResponse(200, toDrawing(alreadyStored));
+          }
+
+          try {
+            await store.removeOldest(sessionId, MAX_DRAWINGS_PER_TANK - 1);
+          } catch {
             return errorResponse(409, "tank_full");
           }
-          return jsonResponse(200, toDrawing(alreadyStored));
         }
 
         const outcome = await store.save({

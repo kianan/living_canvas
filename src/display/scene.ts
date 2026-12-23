@@ -44,6 +44,14 @@ import {
   getSafeSessionStorage,
 } from "./recovery";
 import {
+  createReleaseState,
+  evictOverflowAnimals,
+  registerReleaseAnimal,
+  resolveArrivalTimeMs,
+  stepRelease,
+  type ReleaseState,
+} from "./release";
+import {
   createSplashSpec,
   evaluateSplash,
   stepSplashAge,
@@ -98,6 +106,11 @@ import {
 } from "./water";
 
 export const WEBGL_FALLBACK_MESSAGE = "This screen can't show the aquarium";
+
+export interface DisplaySceneOptions {
+  readonly stayDurationMs?: number | null;
+  readonly onAnimalReleased?: (ids: readonly string[]) => void;
+}
 
 const MAX_DT_SECONDS = 0.1;
 const MAX_TRACKED_FRAME_INTERVAL_MS = 2_000;
@@ -709,6 +722,10 @@ export class DisplayScene {
   private readonly frameSamples = new Float64Array(FRAME_TIME_WINDOW);
 
   private stagecraft: StagecraftState;
+  private releaseState: ReleaseState = createReleaseState();
+  private stayDurationMs: number | null;
+  private readonly onAnimalReleased?: (ids: readonly string[]) => void;
+  private clockOffsetMs = 0;
   private qualityState: QualityState = createQualityState();
   private screenRate = createScreenRateState();
   private currentLook: DisplayLook;
@@ -730,10 +747,16 @@ export class DisplayScene {
   private qrRectAgeSeconds = 0;
   private disposed = false;
 
-  constructor(container: HTMLElement, theme: ThemeManifest) {
+  constructor(
+    container: HTMLElement,
+    theme: ThemeManifest,
+    options?: DisplaySceneOptions,
+  ) {
     this.theme = theme;
     this.themeName = theme.name;
     this.themeMotion = theme.motion;
+    this.stayDurationMs = options?.stayDurationMs ?? null;
+    this.onAnimalReleased = options?.onAnimalReleased;
     this.queryMotion = readMotionQuery(window.location.search);
     this.knownTemplates = new Set(theme.templates);
     this.maxOnScreen = theme.maxOnScreen;
@@ -841,6 +864,12 @@ export class DisplayScene {
 
     const loadGeneration = this.generation;
     const addedOrder = ++this.nextAddedOrder;
+    const arrivalKind: ArrivalKind = options?.arrival ?? "instant";
+    const arrivedAtMs = resolveArrivalTimeMs({
+      arrival: arrivalKind,
+      createdAt: drawing.createdAt,
+      nowMs: this.nowMs(),
+    });
     this.loadingIds.add(drawing.id);
 
     let image: LoadedImage;
@@ -933,7 +962,6 @@ export class DisplayScene {
     });
     const swimmer = tankAnimal.swimmer;
 
-    const arrivalKind: ArrivalKind = options?.arrival ?? "instant";
     const enqueued = enqueueArrival(this.stagecraft, drawing.id, {
       kind: arrivalKind,
       fadeDelay: options?.fadeDelay,
@@ -993,6 +1021,15 @@ export class DisplayScene {
     this.fishById.set(drawing.id, entry);
     this.activeByInstanceId.set(entry.instanceId, entry);
     this.insertByAddedOrder(entry);
+    this.releaseState = registerReleaseAnimal(
+      this.releaseState,
+      {
+        id: drawing.id,
+        arrivedAtMs,
+        order: addedOrder,
+      },
+      this.nowMs(),
+    );
 
     if (enqueued.launchedSplash) {
       const showTarget = this.computeEntryShowPlacement(entry, qrRect);
@@ -1016,6 +1053,7 @@ export class DisplayScene {
     this.generation += 1;
     this.loadingIds.clear();
     this.stagecraft = createStagecraft({ reducedMotion: this.reducedMotion });
+    this.releaseState = createReleaseState();
 
     const active = this.fishEntries.splice(0, this.fishEntries.length);
     this.fishById.clear();
@@ -1037,6 +1075,7 @@ export class DisplayScene {
   clearForNewTank(): void {
     this.generation += 1;
     this.loadingIds.clear();
+    this.releaseState = createReleaseState();
 
     const activeSnapshot = this.fishEntries.splice(0, this.fishEntries.length);
     this.fishById.clear();
@@ -1089,6 +1128,32 @@ export class DisplayScene {
 
     this.updateRenderOrder();
     this.updateStatsOverlay(performance.now(), true);
+  }
+
+  clearAllKeepingTank(): string[] {
+    const clearedIds = [
+      ...this.fishEntries.map((entry) => entry.id),
+      ...this.loadingIds,
+    ];
+    this.clearForNewTank();
+    return clearedIds;
+  }
+
+  setStayDurationMs(durationMs: number | null): void {
+    this.stayDurationMs = durationMs;
+    if (!this.disposed) {
+      this.stepTimedReleases();
+    }
+  }
+
+  setClock(ms: number): void {
+    if (!Number.isFinite(ms)) {
+      return;
+    }
+    this.clockOffsetMs = ms - Date.now();
+    if (!this.disposed) {
+      this.stepTimedReleases();
+    }
   }
 
   count(): number {
@@ -1221,6 +1286,7 @@ export class DisplayScene {
       addDrawing: (drawing: Drawing, options?: AddDrawingOptions) =>
         this.addDrawing(drawing, options),
       clear: () => this.clear(),
+      setClock: (ms: number) => this.setClock(ms),
       count: () => this.count(),
       ids: () => this.ids(),
       positions: () => this.positions(),
@@ -1744,53 +1810,101 @@ export class DisplayScene {
     this.fishEntries.splice(insertAt, 0, entry);
   }
 
-  private evictExcessFish(): void {
-    while (this.fishEntries.length > this.maxOnScreen) {
-      const oldest = this.fishEntries.shift();
-      if (!oldest) {
-        break;
-      }
-      this.fishById.delete(oldest.id);
-      this.activeByInstanceId.delete(oldest.instanceId);
+  private nowMs(): number {
+    return Date.now() + this.clockOffsetMs;
+  }
 
-      const bounds = this.getBoundsAtDepth(
-        oldest.renderZ,
-        oldest.width * this.crowd,
-        oldest.height * this.crowd,
-      );
-      const exitDir = nearestExitDirection(
-        oldest.renderX,
-        bounds.minX,
-        bounds.maxX,
-      );
-      const leaveResult = startLeaving(
-        this.stagecraft,
-        oldest.instanceId,
+  private startEntryLeaving(entry: FishEntry): void {
+    const bounds = this.getBoundsAtDepth(
+      entry.renderZ,
+      entry.width * this.crowd,
+      entry.height * this.crowd,
+    );
+    const exitDir = nearestExitDirection(
+      entry.renderX,
+      bounds.minX,
+      bounds.maxX,
+    );
+    const leaveResult = startLeaving(
+      this.stagecraft,
+      entry.instanceId,
+      exitDir,
+    );
+    this.stagecraft = leaveResult.state;
+
+    if (leaveResult.removedImmediately || !leaveResult.item) {
+      this.disposeFishEntry(entry);
+    } else {
+      entry.phase = "leaving";
+      entry.exitDirection = exitDir;
+      entry.leaveStart = {
+        x: entry.renderX,
+        y: entry.renderY,
+        z: entry.renderZ,
+        scale: entry.renderStageScale,
+        rotationY: entry.renderRotationY,
+      };
+      entry.leaveTargetX = this.computeLeaveTargetX(
+        entry.renderZ,
+        entry.width,
+        this.crowd,
         exitDir,
       );
-      this.stagecraft = leaveResult.state;
+      this.leavingEntries.push(entry);
+      this.leavingByInstanceId.set(entry.instanceId, entry);
+    }
+  }
 
-      if (leaveResult.removedImmediately || !leaveResult.item) {
-        this.disposeFishEntry(oldest);
-      } else {
-        oldest.phase = "leaving";
-        oldest.exitDirection = exitDir;
-        oldest.leaveStart = {
-          x: oldest.renderX,
-          y: oldest.renderY,
-          z: oldest.renderZ,
-          scale: oldest.renderStageScale,
-          rotationY: oldest.renderRotationY,
-        };
-        oldest.leaveTargetX = this.computeLeaveTargetX(
-          oldest.renderZ,
-          oldest.width,
-          this.crowd,
-          exitDir,
-        );
-        this.leavingEntries.push(oldest);
-        this.leavingByInstanceId.set(oldest.instanceId, oldest);
+  private removeActiveEntryAndLeave(id: string): boolean {
+    const entry = this.fishById.get(id);
+    if (!entry) {
+      return false;
+    }
+    const idx = this.fishEntries.indexOf(entry);
+    if (idx !== -1) {
+      this.fishEntries.splice(idx, 1);
+    }
+    this.fishById.delete(entry.id);
+    this.activeByInstanceId.delete(entry.instanceId);
+    this.startEntryLeaving(entry);
+    return true;
+  }
+
+  private stepTimedReleases(): void {
+    if (this.disposed) {
+      return;
+    }
+    const step = stepRelease(this.releaseState, {
+      nowMs: this.nowMs(),
+      stayDurationMs: this.stayDurationMs,
+    });
+    this.releaseState = step.state;
+    if (step.releaseId === null) {
+      return;
+    }
+    if (this.removeActiveEntryAndLeave(step.releaseId)) {
+      this.updateRenderOrder();
+      this.updateStatsOverlay(performance.now(), true);
+      this.onAnimalReleased?.([step.releaseId]);
+    }
+  }
+
+  private evictExcessFish(): void {
+    const overflow = evictOverflowAnimals(this.releaseState, this.maxOnScreen);
+    this.releaseState = overflow.state;
+    if (overflow.evictedIds.length === 0) {
+      return;
+    }
+
+    const releasedIds: string[] = [];
+    for (const id of overflow.evictedIds) {
+      if (this.removeActiveEntryAndLeave(id)) {
+        releasedIds.push(id);
       }
+    }
+
+    if (releasedIds.length > 0) {
+      this.onAnimalReleased?.(releasedIds);
     }
   }
 
@@ -2165,6 +2279,7 @@ export class DisplayScene {
     }
 
     const frameStart = performance.now();
+    this.stepTimedReleases();
     const rawIntervalMs =
       this.lastFrameTime === null ? 0 : now - this.lastFrameTime;
     const rawDt = rawIntervalMs / 1000;
@@ -2429,13 +2544,14 @@ export class DisplayScene {
 export function createDisplayScene(
   container: HTMLElement,
   theme: ThemeManifest,
+  options?: DisplaySceneOptions,
 ): DisplayScene | null {
   if (!isWebGL2Available()) {
     return null;
   }
 
   try {
-    return new DisplayScene(container, theme);
+    return new DisplayScene(container, theme, options);
   } catch {
     return null;
   }
