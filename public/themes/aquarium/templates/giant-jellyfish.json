@@ -1,0 +1,7 @@
+{
+  "facing": "front",
+  "swimAxis": "y",
+  "baseSize": 1.7,
+  "bend": 0.4,
+  "motion": "pulse"
+}

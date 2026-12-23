@@ -40,6 +40,72 @@ const MAX_MOTION_SUBSTEP = 1 / 60;
 /** Horizontal speed scale under `prefers-reduced-motion`. */
 export const TANK_REDUCED_MOTION_SPEED_SCALE = 0.35;
 
+/** Minimum template `baseSize` that counts as a giant (prefers middle and back depth). */
+export const GIANT_BASE_SIZE = 1.5;
+
+/** Maximum fraction of viewport width a swimming giant may cover at the very front (`z = maxDepthZ`). */
+export const MAX_FRONT_WIDTH_FRACTION = 0.45;
+
+/** Preferred depth band for giants (`minDepthZ + frac * depthSpan`), keeping them mostly in the back/middle. */
+const GIANT_MIN_DEPTH_FRAC = 0.06;
+const GIANT_MAX_HOME_DEPTH_FRAC = 0.48;
+const GIANT_FRONT_RETREAT_RATE = 0.45;
+
+export function isGiantBaseSize(baseSize: number | undefined): boolean {
+  return (
+    baseSize !== undefined &&
+    Number.isFinite(baseSize) &&
+    baseSize >= GIANT_BASE_SIZE
+  );
+}
+
+/**
+ * Computes a uniform scale factor in `(0, 1]` so big animals (`baseSize >= 1.5`)
+ * stay inside the tank on every screen shape and never cover more than 45% of
+ * the viewport width when swimming at the very front (`z = maxDepthZ`).
+ * Existing smaller animals (`baseSize < 1.5` or omitted) always receive `1`.
+ */
+export function computeAnimalFitScale(
+  env: Readonly<TankEnvironment>,
+  width: number,
+  height: number,
+  baseSize?: number,
+): number {
+  if (!isGiantBaseSize(baseSize)) {
+    return 1;
+  }
+
+  const safeW = Number.isFinite(width) && width > 0 ? width : 0.01;
+  const safeH = Number.isFinite(height) && height > 0 ? height : 0.01;
+  const vw = Math.max(1, env.viewportWidth);
+  const vh = Math.max(1, env.viewportHeight);
+  const frontDistance = Math.max(0.1, env.cameraZ - env.maxDepthZ);
+  const frontVisH =
+    2 * frontDistance * Math.tan((env.cameraFovDeg * Math.PI) / 360);
+  const frontVisW = frontVisH * (vw / vh);
+
+  const maxFrontW = Math.max(
+    0.1,
+    Math.min(
+      frontVisW * MAX_FRONT_WIDTH_FRACTION,
+      frontVisW - 2 * env.viewportMargin,
+    ),
+  );
+
+  const floorFrac = clamp(env.floorFraction, 0, 0.4);
+  const floorMargin =
+    floorFrac > 0 ? FLOOR_CLEARANCE_WORLD : env.viewportMargin;
+  const waterColumnH = Math.max(
+    0.1,
+    frontVisH * (1 - floorFrac) - env.viewportMargin - floorMargin,
+  );
+  const maxFrontH = waterColumnH * 0.84;
+
+  const scaleW = maxFrontW / safeW;
+  const scaleH = maxFrontH / safeH;
+  return clamp(Math.min(1, scaleW, scaleH), 0.05, 1);
+}
+
 export interface TankEnvironment {
   readonly viewportWidth: number;
   readonly viewportHeight: number;
@@ -60,6 +126,7 @@ export interface TankAnimalState {
   readonly swimmer: TurningSwimmerState;
   readonly width: number;
   readonly height: number;
+  readonly baseSize?: number;
   /** Center of this animal's preferred depth drift band. */
   readonly depthHomeZ: number;
   /** Gentle depth drift amplitude in world units. */
@@ -79,6 +146,7 @@ export interface CreateTankAnimalParams {
   readonly id: string;
   readonly width: number;
   readonly height: number;
+  readonly baseSize?: number;
   readonly env: Readonly<TankEnvironment>;
   readonly minSpeed: number;
   readonly maxSpeed: number;
@@ -292,17 +360,36 @@ export function createTankAnimal(
   params: Readonly<CreateTankAnimalParams>,
   random: () => number = Math.random,
 ): TankAnimalState {
-  const { env, width, height, overrides } = params;
+  const { env, overrides } = params;
+  const baseSize = params.baseSize;
+  const isGiant = isGiantBaseSize(baseSize);
+  const fitScale = computeAnimalFitScale(
+    env,
+    params.width,
+    params.height,
+    baseSize,
+  );
+  const width = params.width * fitScale;
+  const height = params.height * fitScale;
   const motionKind: MotionKind = params.motion ?? "swim";
   const hasExplicitPosition =
     overrides?.x !== undefined ||
     overrides?.y !== undefined ||
     overrides?.z !== undefined;
+  const explicitZ =
+    overrides?.z !== undefined && Number.isFinite(overrides.z)
+      ? overrides.z
+      : undefined;
+  const hasExplicitZ = explicitZ !== undefined;
 
   const candidateCount =
     hasExplicitPosition || !params.existingAnimals?.length ? 1 : 4;
   const existing = params.existingAnimals ?? [];
   const depthSpan = Math.max(0.1, env.maxDepthZ - env.minDepthZ);
+  const giantSpawnMinZ = env.minDepthZ + depthSpan * GIANT_MIN_DEPTH_FRAC;
+  const giantMaxHomeZ = env.minDepthZ + depthSpan * GIANT_MAX_HOME_DEPTH_FRAC;
+  const spawnMinZ = isGiant && !hasExplicitZ ? giantSpawnMinZ : env.minDepthZ;
+  const spawnMaxZ = isGiant && !hasExplicitZ ? giantMaxHomeZ : env.maxDepthZ;
 
   if (motionKind === "swim") {
     let bestSwimmer: TurningSwimmerState | null = null;
@@ -311,8 +398,8 @@ export function createTankAnimal(
     for (let c = 0; c < candidateCount; c += 1) {
       const candidate = createTurningSwimmer(
         {
-          minDepthZ: env.minDepthZ,
-          maxDepthZ: env.maxDepthZ,
+          minDepthZ: spawnMinZ,
+          maxDepthZ: spawnMaxZ,
           minSpeed: params.minSpeed,
           maxSpeed: params.maxSpeed,
           minBobAmplitude: params.minBobAmplitude,
@@ -366,8 +453,8 @@ export function createTankAnimal(
       bestSwimmer ??
       createTurningSwimmer(
         {
-          minDepthZ: env.minDepthZ,
-          maxDepthZ: env.maxDepthZ,
+          minDepthZ: spawnMinZ,
+          maxDepthZ: spawnMaxZ,
           minSpeed: params.minSpeed,
           maxSpeed: params.maxSpeed,
           minBobAmplitude: params.minBobAmplitude,
@@ -386,13 +473,21 @@ export function createTankAnimal(
       env.reducedMotion === true,
     );
 
+    const depthHomeZ = isGiant
+      ? clamp(swimmer.z, env.minDepthZ, giantMaxHomeZ)
+      : swimmer.z;
+    const depthAmp = isGiant
+      ? randomBetween(depthSpan * 0.1, depthSpan * 0.2, random)
+      : randomBetween(depthSpan * 0.14, depthSpan * 0.28, random);
+
     return {
       id: params.id,
       swimmer,
       width,
       height,
-      depthHomeZ: swimmer.z,
-      depthAmp: randomBetween(depthSpan * 0.14, depthSpan * 0.28, random),
+      ...(baseSize !== undefined ? { baseSize } : {}),
+      depthHomeZ,
+      depthAmp,
       depthFreq: randomBetween(0.16, 0.34, random),
       depthPhase: randomBetween(0, TWO_PI, random),
       steerTurnCooldown: randomBetween(0.2, 1.5, random),
@@ -407,9 +502,9 @@ export function createTankAnimal(
 
   for (let c = 0; c < candidateCount; c += 1) {
     const z =
-      overrides?.z !== undefined && Number.isFinite(overrides.z)
-        ? clamp(overrides.z, env.minDepthZ, env.maxDepthZ)
-        : randomBetween(env.minDepthZ, env.maxDepthZ, random);
+      explicitZ !== undefined
+        ? clamp(explicitZ, env.minDepthZ, env.maxDepthZ)
+        : randomBetween(spawnMinZ, spawnMaxZ, random);
     const area = getTankMotionAreaAtDepth(env, z, width, height);
     const candidate = createMotionState(
       motionKind,
@@ -471,19 +566,25 @@ export function createTankAnimal(
   const summarySpeed =
     overrides?.speed === 0 ? 0 : getMotionModule(motionKind).maxSpeed * 0.5;
   const isFloor = getMotionModule(motionKind).staysOnFloor;
+  const depthHomeZ = isGiant
+    ? clamp(chosen.pose.z, env.minDepthZ, giantMaxHomeZ)
+    : chosen.pose.z;
 
   return {
     id: params.id,
     swimmer: swimmerSummaryFromPose(chosen.pose, summarySpeed),
     width,
     height,
-    depthHomeZ: chosen.pose.z,
+    ...(baseSize !== undefined ? { baseSize } : {}),
+    depthHomeZ,
     depthAmp:
       motionKind === "sway"
         ? 0
         : isFloor
           ? randomBetween(depthSpan * 0.06, depthSpan * 0.14, random)
-          : randomBetween(depthSpan * 0.14, depthSpan * 0.28, random),
+          : isGiant
+            ? randomBetween(depthSpan * 0.1, depthSpan * 0.2, random)
+            : randomBetween(depthSpan * 0.14, depthSpan * 0.28, random),
     depthFreq: randomBetween(0.16, 0.34, random),
     depthPhase: randomBetween(0, TWO_PI, random),
     steerTurnCooldown: randomBetween(0.2, 1.5, random),
@@ -505,9 +606,13 @@ function stepTankSubstep(
 
   const reduced = env.reducedMotion === true;
   const depthSpan = Math.max(0.1, env.maxDepthZ - env.minDepthZ);
+  const giantMaxHomeZ = env.minDepthZ + depthSpan * GIANT_MAX_HOME_DEPTH_FRAC;
+  const frontThirdZ = env.maxDepthZ - depthSpan / 3;
   const vh = Math.max(1, env.viewportHeight);
   const tanHalfFov = Math.tan((env.cameraFovDeg * Math.PI) / 360);
 
+  const fittedWidths = new Float64Array(count);
+  const fittedHeights = new Float64Array(count);
   const boundsList: SwimBounds[] = new Array<SwimBounds>(count);
   const normU = new Float64Array(count);
   const normV = new Float64Array(count);
@@ -515,7 +620,12 @@ function stepTankSubstep(
 
   for (let i = 0; i < count; i += 1) {
     const a = animals[i];
-    const bounds = getTankBoundsAtDepth(env, a.swimmer.z, a.width, a.height);
+    const stepFit = computeAnimalFitScale(env, a.width, a.height, a.baseSize);
+    const w = a.width * stepFit;
+    const h = a.height * stepFit;
+    fittedWidths[i] = w;
+    fittedHeights[i] = h;
+    const bounds = getTankBoundsAtDepth(env, a.swimmer.z, w, h);
     boundsList[i] = bounds;
 
     const spanX = Math.max(0.001, bounds.maxX - bounds.minX);
@@ -558,6 +668,9 @@ function stepTankSubstep(
 
   for (let i = 0; i < count; i += 1) {
     const a = animals[i];
+    const animalWidth = fittedWidths[i];
+    const animalHeight = fittedHeights[i];
+    const isGiant = isGiantBaseSize(a.baseSize);
     const bounds = boundsList[i];
     const u = normU[i];
     const v = normV[i];
@@ -602,6 +715,9 @@ function stepTankSubstep(
       let nextZ = a.swimmer.z;
 
       if (!reduced && !isFrozen) {
+        if (isGiant) {
+          nextDepthHomeZ = Math.min(nextDepthHomeZ, giantMaxHomeZ);
+        }
         const targetZ = clamp(
           nextDepthHomeZ + Math.sin(nextDepthPhase) * a.depthAmp,
           env.minDepthZ,
@@ -609,6 +725,9 @@ function stepTankSubstep(
         );
         const relax = 1 - Math.exp(-subDt / 2.2);
         nextZ += (targetZ - nextZ) * relax + clamp(sepZ, -1, 1) * 0.42 * subDt;
+        if (isGiant && nextZ > frontThirdZ) {
+          nextZ -= GIANT_FRONT_RETREAT_RATE * subDt;
+        }
       }
 
       // 2. Horizontal spreading across the tank thirds.
@@ -653,8 +772,8 @@ function stepTankSubstep(
           a.swimmer.x,
           a.swimmer.y,
           nextZ,
-          a.width,
-          a.height,
+          animalWidth,
+          animalHeight,
         );
         const inQrNow = rectsOverlap(boxNow, paddedQr);
 
@@ -665,8 +784,8 @@ function stepTankSubstep(
           lookAheadX,
           a.swimmer.y,
           nextZ,
-          a.width,
-          a.height,
+          animalWidth,
+          animalHeight,
         );
         const approachingQr =
           !inQrNow && nextHeading === 1 && rectsOverlap(boxAhead, paddedQr);
@@ -676,7 +795,7 @@ function stepTankSubstep(
         const qrWorldTop = (vh / 2 - paddedQr.top) / pxPerUnit;
         const safeAboveY = Math.min(
           bounds.maxY,
-          qrWorldTop + a.height * 0.55,
+          qrWorldTop + animalHeight * 0.55,
         );
 
         if (inQrNow) {
@@ -714,9 +833,18 @@ function stepTankSubstep(
       }
 
       nextZ = clamp(nextZ, env.minDepthZ, env.maxDepthZ);
-      nextDepthHomeZ = clamp(nextDepthHomeZ, env.minDepthZ, env.maxDepthZ);
+      nextDepthHomeZ = clamp(
+        nextDepthHomeZ,
+        env.minDepthZ,
+        isGiant ? giantMaxHomeZ : env.maxDepthZ,
+      );
 
-      const nextBounds = getTankBoundsAtDepth(env, nextZ, a.width, a.height);
+      const nextBounds = getTankBoundsAtDepth(
+        env,
+        nextZ,
+        animalWidth,
+        animalHeight,
+      );
       const activeBobAmp = reduced ? 0 : a.swimmer.bobAmplitude;
       const minBaseY = Math.min(
         nextBounds.maxY,
@@ -764,6 +892,8 @@ function stepTankSubstep(
 
       nextAnimals[i] = {
         ...a,
+        width: animalWidth,
+        height: animalHeight,
         swimmer: restoredSwimmer,
         depthHomeZ: nextDepthHomeZ,
         depthPhase: nextDepthPhase,
@@ -775,7 +905,7 @@ function stepTankSubstep(
       continue;
     }
 
-    // Non-swim motion kinds: pulse, jet, paddle, bob, walk, crawl, sway.
+    // Non-swim motion kinds: pulse, jet, paddle, flap, bob, walk, crawl, sway.
     const isFrozen = a.swimmer.speed <= 0;
     const isStationarySway = a.motionKind === "sway";
     const nextDepthPhase =
@@ -786,6 +916,9 @@ function stepTankSubstep(
     let nextZ = a.pose.z;
 
     if (!reduced && !isFrozen && !isStationarySway) {
+      if (isGiant) {
+        nextDepthHomeZ = Math.min(nextDepthHomeZ, giantMaxHomeZ);
+      }
       const targetZ = clamp(
         nextDepthHomeZ + Math.sin(nextDepthPhase) * a.depthAmp,
         env.minDepthZ,
@@ -793,6 +926,9 @@ function stepTankSubstep(
       );
       const relax = 1 - Math.exp(-subDt / 2.2);
       nextZ += (targetZ - nextZ) * relax + clamp(sepZ, -1, 1) * 0.42 * subDt;
+      if (isGiant && nextZ > frontThirdZ) {
+        nextZ -= GIANT_FRONT_RETREAT_RATE * subDt;
+      }
     }
 
     let nextCooldown = Math.max(0, a.steerTurnCooldown - subDt);
@@ -812,6 +948,7 @@ function stepTankSubstep(
       if (
         !reduced &&
         a.motionKind !== "paddle" &&
+        a.motionKind !== "flap" &&
         myShare > 0.46 &&
         a.pose.heading !== crowdDir &&
         nextCooldown <= 0
@@ -830,8 +967,8 @@ function stepTankSubstep(
           a.pose.x,
           a.pose.y,
           nextZ,
-          a.width,
-          a.height,
+          animalWidth,
+          animalHeight,
         );
         const inQrNow = rectsOverlap(boxNow, paddedQr);
 
@@ -841,8 +978,8 @@ function stepTankSubstep(
           lookAheadX,
           a.pose.y,
           nextZ,
-          a.width,
-          a.height,
+          animalWidth,
+          animalHeight,
         );
         const approachingQr =
           !isStationarySway &&
@@ -865,9 +1002,18 @@ function stepTankSubstep(
     }
 
     nextZ = clamp(nextZ, env.minDepthZ, env.maxDepthZ);
-    nextDepthHomeZ = clamp(nextDepthHomeZ, env.minDepthZ, env.maxDepthZ);
+    nextDepthHomeZ = clamp(
+      nextDepthHomeZ,
+      env.minDepthZ,
+      isGiant ? giantMaxHomeZ : env.maxDepthZ,
+    );
 
-    const nextArea = getTankMotionAreaAtDepth(env, nextZ, a.width, a.height);
+    const nextArea = getTankMotionAreaAtDepth(
+      env,
+      nextZ,
+      animalWidth,
+      animalHeight,
+    );
     const steering: MotionSteering = {
       spreadX,
       spreadY: getMotionModule(a.motionKind).staysOnFloor
@@ -885,6 +1031,8 @@ function stepTankSubstep(
 
     nextAnimals[i] = {
       ...a,
+      width: animalWidth,
+      height: animalHeight,
       swimmer: swimmerSummaryFromPose(nextMotionState.pose, a.swimmer.speed),
       depthHomeZ: nextDepthHomeZ,
       depthPhase: nextDepthPhase,

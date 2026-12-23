@@ -23,7 +23,16 @@
     "cuttlefish",
     "leaf-sheep",
     "sea-bunny",
-    "garden-eels"
+    "garden-eels",
+    "blue-whale",
+    "whale-shark",
+    "hammerhead",
+    "manta-ray",
+    "dolphin",
+    "giant-jellyfish",
+    "blacktip-shark",
+    "mola-mola",
+    "tuna"
   ],
   "names": {
     "clownfish": "Clownfish",
@@ -32,7 +41,16 @@
     "cuttlefish": "Giant cuttlefish",
     "leaf-sheep": "Leaf sheep",
     "sea-bunny": "Sea bunny",
-    "garden-eels": "Garden eels"
+    "garden-eels": "Garden eels",
+    "blue-whale": "Blue whale",
+    "whale-shark": "Whale shark",
+    "hammerhead": "Hammerhead shark",
+    "manta-ray": "Manta ray",
+    "dolphin": "Dolphin",
+    "giant-jellyfish": "Giant jellyfish",
+    "blacktip-shark": "Blacktip reef shark",
+    "mola-mola": "Mola mola",
+    "tuna": "Tuna"
   },
   "scenery": ["rays", "floor", "seaweed", "bubbles"]
 }

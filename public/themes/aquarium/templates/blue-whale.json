@@ -1,0 +1,7 @@
+{
+  "facing": "right",
+  "swimAxis": "x",
+  "baseSize": 2,
+  "bend": 0.1,
+  "motion": "paddle"
+}

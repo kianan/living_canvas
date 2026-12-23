@@ -59,6 +59,15 @@ const ALL_CARD_LABELS: readonly string[] = [
   "Leaf sheep",
   "Sea bunny",
   "Garden eels",
+  "Blue whale",
+  "Whale shark",
+  "Hammerhead shark",
+  "Manta ray",
+  "Dolphin",
+  "Giant jellyfish",
+  "Blacktip reef shark",
+  "Mola mola",
+  "Tuna",
 ];
 
 const SEVEN_NEW_ANIMALS: readonly NewAnimalCase[] = [
@@ -320,7 +329,7 @@ async function assertChooserLayoutAtAllViewports(
       `${modeLabel} ${viewport.name}: grid vertical overflow`,
     ).toBeLessThanOrEqual(0);
 
-    const minSize = viewport.name === "phone portrait" ? 72 : 96;
+    const minSize = viewport.name === "phone portrait" ? 56 : 88;
     const cardBoxes: Box[] = [];
     for (const label of ALL_CARD_LABELS) {
       const card = dialog.getByRole("button", { name: label });
@@ -352,13 +361,13 @@ async function assertChooserLayoutAtAllViewports(
       });
     }
 
-    expect(cardBoxes).toHaveLength(16);
+    expect(cardBoxes).toHaveLength(25);
 
-    for (let row = 0; row < 4; row += 1) {
-      const r0 = cardBoxes[row * 4];
-      for (let col = 1; col < 4; col += 1) {
-        const prev = cardBoxes[row * 4 + col - 1];
-        const curr = cardBoxes[row * 4 + col];
+    for (let row = 0; row < 5; row += 1) {
+      const r0 = cardBoxes[row * 5];
+      for (let col = 1; col < 5; col += 1) {
+        const prev = cardBoxes[row * 5 + col - 1];
+        const curr = cardBoxes[row * 5 + col];
         expect(Math.abs(curr.y - r0.y)).toBeLessThanOrEqual(2);
         expect(prev.x).toBeLessThan(curr.x);
       }
@@ -392,7 +401,7 @@ async function assertChooserLayoutAtAllViewports(
   }
 }
 
-test("AC3: chooser with 16 cards fits all five P3-01 sizes without overlap or overflow, both modal and after sending", async ({
+test("AC3: chooser with 25 cards fits all five P3-01 sizes without overlap or overflow, both modal and after sending", async ({
   page,
 }) => {
   await page.goto(`/color/?s=${CHOOSER_SESSION_ID}&test=1`);
@@ -672,7 +681,7 @@ test("AC5: a sea slug that changes direction is turned the other way; garden eel
   expect(eelsCheck.eelsQrX).toBeLessThan(4.5);
 });
 
-test("AC6: with all 16 kinds on the display, L, resize, and clear all work and leave nothing behind", async ({
+test("AC6: with all 25 kinds on the display, L, resize, and clear all work and leave nothing behind", async ({
   page,
 }) => {
   test.setTimeout(patient(60_000));
@@ -697,7 +706,7 @@ test("AC6: with all 16 kinds on the display, L, resize, and clear all work and l
         const templateId = templateIds[i];
         await display.addDrawing(
           {
-            id: `all-16-${templateId}`,
+            id: `all-25-${templateId}`,
             sessionId: "00000000-0000-4000-8000-000000000002",
             templateId,
             imageUrl: imgUrl,
@@ -713,9 +722,9 @@ test("AC6: with all 16 kinds on the display, L, resize, and clear all work and l
 
   expect(
     await page.evaluate(() => window.__lc?.display?.count() ?? -1),
-  ).toBe(16);
+  ).toBe(25);
 
-  // Toggle look with L twice (covers both flat and puffy looks with all 16 animals).
+  // Toggle look with L twice (covers both flat and puffy looks with all 25 animals).
   const initialLook = await page.evaluate(() => window.__lc?.display?.look());
   await page.keyboard.press("l");
   const toggledLook = await page.evaluate(() => window.__lc?.display?.look());
@@ -733,7 +742,7 @@ test("AC6: with all 16 kinds on the display, L, resize, and clear all work and l
     initialLook,
   );
 
-  // Resize viewport and confirm all 16 animals remain active with finite positions.
+  // Resize viewport and confirm all 25 animals remain active with finite positions.
   await page.setViewportSize({ width: 834, height: 1194 });
   await page.evaluate(
     () =>
@@ -746,7 +755,7 @@ test("AC6: with all 16 kinds on the display, L, resize, and clear all work and l
   const afterResize = await page.evaluate(
     () => window.__lc?.display?.positions() ?? [],
   );
-  expect(afterResize).toHaveLength(16);
+  expect(afterResize).toHaveLength(25);
   for (const pos of afterResize) {
     expect(Number.isFinite(pos.x)).toBe(true);
     expect(Number.isFinite(pos.y)).toBe(true);

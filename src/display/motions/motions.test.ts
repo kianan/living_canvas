@@ -501,6 +501,7 @@ describe("motions — AC3: defaults, unknown fallback, facing/swimAxis, and tank
       "pulse",
       "jet",
       "paddle",
+      "flap",
       "bob",
       "walk",
       "crawl",
