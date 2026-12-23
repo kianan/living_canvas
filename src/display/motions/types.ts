@@ -5,6 +5,7 @@ export const KNOWN_MOTIONS = [
   "pulse",
   "jet",
   "paddle",
+  "flap",
   "bob",
   "walk",
   "crawl",

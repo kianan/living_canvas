@@ -99,9 +99,11 @@ import {
 } from "./stagecraft";
 import type { SwimBounds, SwimHeading } from "./swimmer";
 import {
+  computeAnimalFitScale,
   createTankAnimal,
   getTankBoundsAtDepth,
   getTankMotionAreaAtDepth,
+  isGiantBaseSize,
   stepTankAnimals,
   TANK_REDUCED_MOTION_SPEED_SCALE,
   type TankAnimalState,
@@ -215,7 +217,9 @@ interface FishEntry {
   readonly name: string | null;
   readonly width: number;
   readonly height: number;
+  readonly baseSize: number;
   readonly bend: number;
+  fitScale: number;
   readonly facing: TemplateFacing;
   readonly swimAxis: "x" | "y";
   readonly motionKind: MotionKind;
@@ -1026,12 +1030,20 @@ export class DisplayScene {
     mesh.rotation.order = "ZYX";
 
     const qrRectForSpawn = this.getQrRect();
+    const spawnEnv = this.getTankEnvironment(qrRectForSpawn);
+    const fitScale = computeAnimalFitScale(
+      spawnEnv,
+      width,
+      height,
+      meta.baseSize,
+    );
     const existingAnimals = this.fishEntries.map((item) => item.tankAnimal);
     const tankAnimal = createTankAnimal({
       id: drawing.id,
-      width: width * this.crowd,
-      height: height * this.crowd,
-      env: this.getTankEnvironment(qrRectForSpawn),
+      width: width * this.crowd * fitScale,
+      height: height * this.crowd * fitScale,
+      baseSize: meta.baseSize,
+      env: spawnEnv,
       minSpeed: MIN_SPEED,
       maxSpeed: MAX_SPEED,
       minBobAmplitude: MIN_BOB_AMPLITUDE,
@@ -1060,7 +1072,9 @@ export class DisplayScene {
       name: cleanedName,
       width,
       height,
+      baseSize: meta.baseSize,
       bend: meta.bend,
+      fitScale,
       facing: meta.facing,
       swimAxis: effectiveSwimAxis,
       motionKind,
@@ -1088,7 +1102,7 @@ export class DisplayScene {
       renderX: initialPose.x,
       renderY: initialPose.y,
       renderZ: initialPose.z,
-      renderScale: this.crowd,
+      renderScale: this.crowd * fitScale,
       renderStageScale: 1,
       renderSquashY: 1,
       renderRotationY: initialRotationY,
@@ -1135,7 +1149,10 @@ export class DisplayScene {
         z: showTarget.z,
         scale: Math.max(
           0.8,
-          Math.min(1.3, (entry.width * this.crowd) / FISH_BASE_SIZE),
+          Math.min(
+            1.3,
+            (entry.width * this.crowd * entry.fitScale) / FISH_BASE_SIZE,
+          ),
         ),
       });
     }
@@ -1182,8 +1199,8 @@ export class DisplayScene {
     for (const entry of activeSnapshot) {
       const bounds = this.getBoundsAtDepth(
         entry.renderZ,
-        entry.width * this.crowd,
-        entry.height * this.crowd,
+        entry.width * this.crowd * entry.fitScale,
+        entry.height * this.crowd * entry.fitScale,
       );
       exitDirs.set(
         entry.instanceId,
@@ -1215,7 +1232,7 @@ export class DisplayScene {
         };
         entry.leaveTargetX = this.computeLeaveTargetX(
           entry.renderZ,
-          entry.width,
+          entry.width * entry.fitScale,
           this.crowd,
           exitDir,
         );
@@ -1618,11 +1635,11 @@ export class DisplayScene {
       viewportHeight: Math.max(1, window.innerHeight),
       cameraZ: this.camera.position.z,
       cameraFovDeg: this.camera.fov,
-      fishWidth: entry.width * this.crowd,
-      fishHeight: entry.height * this.crowd,
+      fishWidth: entry.width * this.crowd * entry.fitScale,
+      fishHeight: entry.height * this.crowd * entry.fitScale,
       showScale: SHOW_SCALE,
       preferredZ: SHOW_PREFERRED_Z,
-      minZ: SHOW_MIN_Z,
+      minZ: isGiantBaseSize(entry.baseSize) ? MIN_DEPTH_Z : SHOW_MIN_Z,
       qrRect,
       marginPx: QR_CLEARANCE_MARGIN_PX,
     });
@@ -1686,7 +1703,7 @@ export class DisplayScene {
       item,
       swimPose,
       showTarget,
-      fishHeight: entry.height * this.crowd,
+      fishHeight: entry.height * this.crowd * entry.fitScale,
       joinFrom: entry.joinFrom,
       leaveStart: null,
       leaveTargetX: 0,
@@ -1724,7 +1741,7 @@ export class DisplayScene {
       }
     }
 
-    const totalScale = this.crowd * pose.scaleMultiplier;
+    const totalScale = this.crowd * entry.fitScale * pose.scaleMultiplier;
     const bottomAnchorOffsetY =
       item.phase === "swimming" && motionPose.anchorBottom
         ? 0.5 * entry.height * totalScale * (1 - activeSquashY)
@@ -1792,7 +1809,7 @@ export class DisplayScene {
         screenWidth: 0,
         screenHeight: 0,
       },
-      fishHeight: entry.height * this.crowd,
+      fishHeight: entry.height * this.crowd * entry.fitScale,
       joinFrom: null,
       leaveStart: entry.leaveStart,
       leaveTargetX: entry.leaveTargetX,
@@ -1805,7 +1822,7 @@ export class DisplayScene {
       isFloorAnimal,
     });
 
-    const totalScale = this.crowd * pose.scaleMultiplier;
+    const totalScale = this.crowd * entry.fitScale * pose.scaleMultiplier;
     entry.phase = "leaving";
     entry.renderX = pose.x;
     entry.renderY = pose.y;
@@ -2010,8 +2027,8 @@ export class DisplayScene {
   private startEntryLeaving(entry: FishEntry): void {
     const bounds = this.getBoundsAtDepth(
       entry.renderZ,
-      entry.width * this.crowd,
-      entry.height * this.crowd,
+      entry.width * this.crowd * entry.fitScale,
+      entry.height * this.crowd * entry.fitScale,
     );
     const exitDir = nearestExitDirection(
       entry.renderX,
@@ -2039,7 +2056,7 @@ export class DisplayScene {
       };
       entry.leaveTargetX = this.computeLeaveTargetX(
         entry.renderZ,
-        entry.width,
+        entry.width * entry.fitScale,
         this.crowd,
         exitDir,
       );
@@ -2149,8 +2166,8 @@ export class DisplayScene {
           x: entry.renderX,
           y: entry.renderY,
           z: entry.renderZ,
-          width: entry.width,
-          height: entry.height * entry.renderSquashY,
+          width: entry.width * entry.fitScale,
+          height: entry.height * entry.fitScale * entry.renderSquashY,
           crowdScale: this.crowd,
           stageScale: entry.renderStageScale,
           phase: entry.phase,
@@ -2615,6 +2632,23 @@ export class DisplayScene {
     this.renderer.setPixelRatio(this.getTargetPixelRatio());
     this.renderer.setSize(width, height);
     this.waterScenery.resize(this.getWaterViewport());
+    const resizeEnv = this.getTankEnvironment(null);
+    for (const entry of this.fishEntries) {
+      entry.fitScale = computeAnimalFitScale(
+        resizeEnv,
+        entry.width,
+        entry.height,
+        entry.baseSize,
+      );
+    }
+    for (const entry of this.leavingEntries) {
+      entry.fitScale = computeAnimalFitScale(
+        resizeEnv,
+        entry.width,
+        entry.height,
+        entry.baseSize,
+      );
+    }
     this.updateNameTags(0);
     if (!this.contextLost) {
       this.renderer.render(this.scene, this.camera);
@@ -2681,6 +2715,16 @@ export class DisplayScene {
 
       const qrRect =
         this.stagecraft.active.length > 0 ? this.getQrRect() : null;
+      const tankEnv = this.getTankEnvironment(qrRect);
+
+      for (const entry of this.fishEntries) {
+        entry.fitScale = computeAnimalFitScale(
+          tankEnv,
+          entry.width,
+          entry.height,
+          entry.baseSize,
+        );
+      }
 
       for (const instanceId of stageStep.splashInstanceIds) {
         const entry = this.activeByInstanceId.get(instanceId);
@@ -2692,7 +2736,10 @@ export class DisplayScene {
             z: showTarget.z,
             scale: Math.max(
               0.8,
-              Math.min(1.3, (entry.width * this.crowd) / FISH_BASE_SIZE),
+              Math.min(
+                1.3,
+                (entry.width * this.crowd * entry.fitScale) / FISH_BASE_SIZE,
+              ),
             ),
           });
         }
@@ -2711,14 +2758,14 @@ export class DisplayScene {
         swimmingEntries.push(entry);
         swimmingStates.push({
           ...entry.tankAnimal,
-          width: entry.width * this.crowd,
-          height: entry.height * this.crowd,
+          width: entry.width * this.crowd * entry.fitScale,
+          height: entry.height * this.crowd * entry.fitScale,
+          baseSize: entry.baseSize,
           swimmer: entry.swimmer,
         });
       }
 
       if (swimmingStates.length > 0) {
-        const tankEnv = this.getTankEnvironment(qrRect);
         const steppedAnimals = stepTankAnimals(swimmingStates, dt, tankEnv);
         for (let i = 0; i < swimmingEntries.length; i += 1) {
           const entry = swimmingEntries[i];
@@ -2789,8 +2836,8 @@ export class DisplayScene {
           if (entry.motionKind === "swim") {
             const bounds = this.getBoundsAtDepth(
               entry.swimmer.z,
-              entry.width * this.crowd,
-              entry.height * this.crowd,
+              entry.width * this.crowd * entry.fitScale,
+              entry.height * this.crowd * entry.fitScale,
             );
             const swimmerInput = { ...entry.swimmer, bobAmplitude: 0 };
             const stepped = stepTurningSwimmer(swimmerInput, stepDt, bounds);
@@ -2815,8 +2862,8 @@ export class DisplayScene {
             const area = getTankMotionAreaAtDepth(
               this.getTankEnvironment(null),
               entry.tankAnimal.pose.z,
-              entry.width * this.crowd,
-              entry.height * this.crowd,
+              entry.width * this.crowd * entry.fitScale,
+              entry.height * this.crowd * entry.fitScale,
             );
             const nextMotion = stepMotionState(
               entry.tankAnimal.motionState,

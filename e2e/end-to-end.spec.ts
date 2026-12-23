@@ -182,7 +182,7 @@ test("color, send, display reload, and Color another full loop", async ({
     await expect(sentBanner).toHaveCount(0);
     await expect(sendButton).toBeDisabled();
 
-    await colorPage.getByRole("button", { name: "Blue" }).click();
+    await colorPage.getByRole("button", { name: "Blue", exact: true }).click();
     await paintInsideFish(colorPage);
     await expect(sendButton).toBeEnabled();
     await sendButton.click();

@@ -1,5 +1,6 @@
 import { bobMotion, type BobMotionState } from "./bob";
 import { crawlMotion, type CrawlMotionState } from "./crawl";
+import { flapMotion, type FlapMotionState } from "./flap";
 import { jetMotion, type JetMotionState } from "./jet";
 import { paddleMotion, type PaddleMotionState } from "./paddle";
 import { pulseMotion, type PulseMotionState } from "./pulse";
@@ -22,6 +23,7 @@ export type AnyMotionState =
   | PulseMotionState
   | JetMotionState
   | PaddleMotionState
+  | FlapMotionState
   | BobMotionState
   | WalkMotionState
   | CrawlMotionState
@@ -32,6 +34,7 @@ export const MOTION_MODULES = {
   pulse: pulseMotion,
   jet: jetMotion,
   paddle: paddleMotion,
+  flap: flapMotion,
   bob: bobMotion,
   walk: walkMotion,
   crawl: crawlMotion,
@@ -110,6 +113,8 @@ export function createMotionState(
       return jetMotion.create(params, random);
     case "paddle":
       return paddleMotion.create(params, random);
+    case "flap":
+      return flapMotion.create(params, random);
     case "bob":
       return bobMotion.create(params, random);
     case "walk":
@@ -136,6 +141,8 @@ export function stepMotionState(
       return jetMotion.step(state, dt, area, options);
     case "paddle":
       return paddleMotion.step(state, dt, area, options);
+    case "flap":
+      return flapMotion.step(state, dt, area, options);
     case "bob":
       return bobMotion.step(state, dt, area, options);
     case "walk":
@@ -150,6 +157,7 @@ export function stepMotionState(
 export {
   bobMotion,
   crawlMotion,
+  flapMotion,
   isMotionKind,
   jetMotion,
   KNOWN_MOTIONS,
@@ -163,6 +171,7 @@ export {
 export type {
   BobMotionState,
   CrawlMotionState,
+  FlapMotionState,
   JetMotionState,
   MotionArea,
   MotionCreateParams,
