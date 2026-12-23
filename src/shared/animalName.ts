@@ -16,8 +16,19 @@ const STRIPPED_CONTROL_OR_FORMAT_RE = /[\p{Cc}\p{Cf}]/u;
 
 // Invisible characters outside Cc/Cf (combining grapheme joiner, Hangul fillers,
 // Khmer inherent vowels, Mongolian free variation selectors / vowel separator).
-const EXTRA_INVISIBLE_RE =
-  /[\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180E\u3164\uFFA0]/u;
+const EXTRA_INVISIBLE_CODE_POINTS = new Set([
+  0x034f, // Combining Grapheme Joiner
+  0x115f, // Hangul Choseong Filler
+  0x1160, // Hangul Jungseong Filler
+  0x17b4, // Khmer Vowel Inherent Aq
+  0x17b5, // Khmer Vowel Inherent Aa
+  0x180b, // Mongolian Free Variation Selector One
+  0x180c, // Mongolian Free Variation Selector Two
+  0x180d, // Mongolian Free Variation Selector Three
+  0x180e, // Mongolian Vowel Separator
+  0x3164, // Hangul Filler
+  0xffa0, // Halfwidth Hangul Filler
+]);
 
 const EMOJI_RE = /\p{Emoji}/u;
 const EXTENDED_PICTOGRAPHIC_RE = /\p{Extended_Pictographic}/u;
@@ -88,9 +99,10 @@ function stripUnsafeCodePoints(text: string): string {
       continue;
     }
 
+    const cp = ch.codePointAt(0);
     if (
       STRIPPED_CONTROL_OR_FORMAT_RE.test(ch) ||
-      EXTRA_INVISIBLE_RE.test(ch)
+      (cp !== undefined && EXTRA_INVISIBLE_CODE_POINTS.has(cp))
     ) {
       continue;
     }
@@ -130,7 +142,7 @@ export function cleanName(
   }
 
   const normalized = text.normalize("NFC");
-  const stripped = stripUnsafeCodePoints(normalized);
+  const stripped = stripUnsafeCodePoints(normalized).normalize("NFC");
   const collapsed = stripped.replace(/ +/g, " ").trim();
 
   if (collapsed.length === 0) {
