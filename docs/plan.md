@@ -83,7 +83,7 @@ Decided: no hand-made 3D models. Each animal would need its own model and anothe
 
 **Living Aquarium demo:** lights off, projector on, everyone sends an animal.
 
-## Tank Keeper ✅ (tank-06, trying it with the kids, is still open)
+## Tank Keeper (tank-01 to tank-05 ✅)
 Goal: every animal has a name, and the tank looks after itself all evening.
 
 | Ticket | Title | Depends |
@@ -93,7 +93,8 @@ Goal: every animal has a name, and the tank looks after itself all evening.
 | tank-03 🤖 | Names travel with the drawing | tank-02 |
 | tank-04 🤖 | Give your animal a name | tank-03 |
 | tank-05 🤖 | Name tags in the aquarium | tank-03 |
-| tank-06 🧑 | Try it with the kids | all |
+| tank-06 🧑 | Try it with the kids | tank-05 |
+| tank-07 🤖 | Hide the QR code | tank-05 |
 
 **Tank Keeper demo:** name a turtle, watch it swim with its name, and find a fresh tank an hour later.
 
