@@ -83,7 +83,7 @@ Decided: no hand-made 3D models. Each animal would need its own model and anothe
 
 **Living Aquarium demo:** lights off, projector on, everyone sends an animal.
 
-## Tank Keeper (tank-01 to tank-05 ✅)
+## Tank Keeper ✅ (tank-06, trying it with the kids, is still open)
 Goal: every animal has a name, and the tank looks after itself all evening.
 
 | Ticket | Title | Depends |
