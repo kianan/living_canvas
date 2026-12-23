@@ -804,21 +804,26 @@ test("AC6: with a small visualViewport (keyboard open), the field and check mark
       offsetLeft: 0,
       scale: 1,
     };
-    const fakeVv = Object.assign(target, {
-      get width() {
-        return state.width;
+    Object.defineProperties(target, {
+      width: {
+        configurable: true,
+        get: () => state.width,
       },
-      get height() {
-        return state.height;
+      height: {
+        configurable: true,
+        get: () => state.height,
       },
-      get offsetTop() {
-        return state.offsetTop;
+      offsetTop: {
+        configurable: true,
+        get: () => state.offsetTop,
       },
-      get offsetLeft() {
-        return state.offsetLeft;
+      offsetLeft: {
+        configurable: true,
+        get: () => state.offsetLeft,
       },
-      get scale() {
-        return state.scale;
+      scale: {
+        configurable: true,
+        get: () => state.scale,
       },
     });
     (
@@ -827,11 +832,11 @@ test("AC6: with a small visualViewport (keyboard open), the field and check mark
       }
     ).__setFakeVisualViewport = (next) => {
       Object.assign(state, next);
-      fakeVv.dispatchEvent(new Event("resize"));
+      target.dispatchEvent(new Event("resize"));
     };
     Object.defineProperty(window, "visualViewport", {
       configurable: true,
-      get: () => fakeVv,
+      get: () => target,
     });
   });
 
