@@ -330,22 +330,28 @@ test("AC2: chooser shows sixteen cards in a 4x4 grid (>= 96x96 px on iPad, >= 72
 
     // Verify 4x4 layout: 4 rows of 4 aligned columns.
     for (let row = 0; row < 4; row += 1) {
-      const r0 = cardBoxes[row * 4];
-      for (let col = 1; col < 4; col += 1) {
-        const prev = cardBoxes[row * 4 + col - 1];
-        const curr = cardBoxes[row * 4 + col];
-        expect(Math.abs(curr.y - r0.y)).toBeLessThanOrEqual(2);
-        expect(prev.x).toBeLessThan(curr.x);
-      }
+      const c0 = cardBoxes[row * 4];
+      const c1 = cardBoxes[row * 4 + 1];
+      const c2 = cardBoxes[row * 4 + 2];
+      const c3 = cardBoxes[row * 4 + 3];
+      expect(Math.abs(c1.y - c0.y)).toBeLessThanOrEqual(2);
+      expect(Math.abs(c2.y - c0.y)).toBeLessThanOrEqual(2);
+      expect(Math.abs(c3.y - c0.y)).toBeLessThanOrEqual(2);
+      expect(c0.x).toBeLessThan(c1.x);
+      expect(c1.x).toBeLessThan(c2.x);
+      expect(c2.x).toBeLessThan(c3.x);
     }
     for (let col = 0; col < 4; col += 1) {
-      const c0 = cardBoxes[col];
-      for (let row = 1; row < 4; row += 1) {
-        const prev = cardBoxes[(row - 1) * 4 + col];
-        const curr = cardBoxes[row * 4 + col];
-        expect(Math.abs(curr.x - c0.x)).toBeLessThanOrEqual(2);
-        expect(prev.y).toBeLessThan(curr.y);
-      }
+      const r0 = cardBoxes[col];
+      const r1 = cardBoxes[4 + col];
+      const r2 = cardBoxes[8 + col];
+      const r3 = cardBoxes[12 + col];
+      expect(Math.abs(r1.x - r0.x)).toBeLessThanOrEqual(2);
+      expect(Math.abs(r2.x - r0.x)).toBeLessThanOrEqual(2);
+      expect(Math.abs(r3.x - r0.x)).toBeLessThanOrEqual(2);
+      expect(r0.y).toBeLessThan(r1.y);
+      expect(r1.y).toBeLessThan(r2.y);
+      expect(r2.y).toBeLessThan(r3.y);
     }
 
     const closeBox = await dialog

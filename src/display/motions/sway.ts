@@ -70,6 +70,8 @@ function evaluateSwayPose(
   let squashX = 1;
   let squashY = 1;
 
+  const isReducedStandRise = reduced && state.mode === "rise" && !state.escapingQr;
+
   if (state.mode === "duck") {
     x = sx;
     squashY = lerp(1, SWAY_MIN_DUCK_SCALE_Y, e);
@@ -78,7 +80,7 @@ function evaluateSwayPose(
     x = lerp(sx, tx, e);
     squashY = SWAY_MIN_DUCK_SCALE_Y;
     squashX = reduced ? 1 : 1 + DUCK_WIDEN_AMOUNT;
-  } else if (state.mode === "rise") {
+  } else if (state.mode === "rise" && !isReducedStandRise) {
     x = tx;
     squashY = lerp(SWAY_MIN_DUCK_SCALE_Y, 1, e);
     squashX = reduced ? 1 : 1 + DUCK_WIDEN_AMOUNT * (1 - e);
@@ -89,7 +91,7 @@ function evaluateSwayPose(
   const heightFrac =
     (safeSquashY - SWAY_MIN_DUCK_SCALE_Y) / (1 - SWAY_MIN_DUCK_SCALE_Y);
   const waveAmplitude = reduced
-    ? state.mode === "stand"
+    ? state.mode === "stand" || isReducedStandRise
       ? REDUCED_SWAY_AMPLITUDE
       : 0
     : 0.25 + 0.75 * heightFrac;
@@ -202,18 +204,17 @@ export const swayMotion: MotionModule<SwayMotionState> = {
         : randomBetween(area.minX, area.maxX, random);
 
     const frozen = overrides?.speed === 0;
-    const modeDuration = randomBetween(
-      MIN_STAND_SECONDS,
-      MAX_STAND_SECONDS,
-      random,
-    );
-    const modeElapsed = randomBetween(0, modeDuration * 0.65, random);
+    const mode: SwayMode = frozen ? "stand" : "rise";
+    const modeDuration = frozen
+      ? randomBetween(MIN_STAND_SECONDS, MAX_STAND_SECONDS, random)
+      : RISE_DURATION_SECONDS;
+    const modeElapsed = 0;
     const wavePhase = randomBetween(0, TWO_PI, random);
     const rngState = seedRng(random);
 
     const state: SwayMotionState = {
       kind: "sway",
-      mode: "stand",
+      mode,
       modeElapsed: normalizeZero(modeElapsed),
       modeDuration,
       startX: normalizeZero(x),
@@ -314,10 +315,17 @@ export const swayMotion: MotionModule<SwayMotionState> = {
         }
       }
 
+      // Under reduced motion, stand upright immediately when clear of the QR card
+      // (unless finishing a rise back up after escaping the QR card).
+      if (reduced && mode === "rise" && !avoidQr && !escapingQr) {
+        mode = "stand";
+        modeElapsed = 0;
+        modeDuration = MIN_STAND_SECONDS;
+      }
+
       // Under reduced motion, never voluntarily duck while standing clear of the QR card.
       if (reduced && mode === "stand" && !avoidQr) {
         wavePhase = wrapTwoPi(wavePhase + waveRate * remaining);
-        remaining = 0;
         break;
       }
 
@@ -368,7 +376,6 @@ export const swayMotion: MotionModule<SwayMotionState> = {
             mode = "rise";
             modeElapsed = 0;
             modeDuration = RISE_DURATION_SECONDS;
-            escapingQr = false;
           }
         } else {
           const standDraw = rngRange(
