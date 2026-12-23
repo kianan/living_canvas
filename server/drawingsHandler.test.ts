@@ -486,8 +486,9 @@ describe("createDrawingsHandler", () => {
   });
 
   describe("full tank cap and GET listing", () => {
-    it("refuses a new id at 100 drawings with 409 tank_full, accepts a retry of a stored one, and GET returns newest 60 oldest first", async () => {
+    it("makes room for drawing 101 by deleting the oldest, deletes nothing on retry of a stored one, and GET returns newest 60 oldest first", async () => {
       const store = createMemoryStore();
+      const removeOldestSpy = vi.spyOn(store, "removeOldest");
       const { notifier, calls } = createSpyNotifier();
       const handler = createDrawingsHandler({ store, notifier });
       const sessionId = newId();
@@ -505,24 +506,7 @@ describe("createDrawingsHandler", () => {
         });
       }
 
-      // New id is refused with 409 tank_full.
-      const fullRes = await handler(
-        makePostRequest({
-          sessionId,
-          id: newId(),
-          templateId: "fish-basic",
-          body: png,
-        }),
-      );
-      expect(fullRes.status).toBe(409);
-      expectStandardHeaders(fullRes);
-      expect((await fullRes.json()) as { error: string }).toEqual({
-        error: "tank_full",
-      });
-      expect(await store.count(sessionId)).toBe(100);
-      expect(calls).toHaveLength(0);
-
-      // Retry of the oldest stored drawing (index 0) succeeds with 200.
+      // Retry of the oldest stored drawing (index 0) succeeds with 200 and deletes nothing.
       const retryOldestRes = await handler(
         makePostRequest({
           sessionId,
@@ -538,7 +522,33 @@ describe("createDrawingsHandler", () => {
       expect(retried.sessionId).toBe(sessionId);
       expect(retried.imageUrl.startsWith("data:image/png;base64,")).toBe(true);
       expect(await store.count(sessionId)).toBe(100);
+      expect(removeOldestSpy).not.toHaveBeenCalled();
       expect(calls).toHaveLength(0);
+
+      // Drawing number 101 is accepted and the oldest (index 0) is gone.
+      const id101 = newId();
+      const overflowRes = await handler(
+        makePostRequest({
+          sessionId,
+          id: id101,
+          templateId: "fish-basic",
+          body: png,
+        }),
+      );
+      expect(overflowRes.status).toBe(201);
+      expectStandardHeaders(overflowRes);
+      const saved101 = (await overflowRes.json()) as Drawing;
+      expect(saved101.id).toBe(id101);
+      expect(saved101.sessionId).toBe(sessionId);
+      expect(await store.count(sessionId)).toBe(100);
+      expect(removeOldestSpy).toHaveBeenCalledTimes(1);
+      expect(removeOldestSpy).toHaveBeenCalledWith(sessionId, 99);
+      expect(calls).toEqual([{ sessionId, id: id101 }]);
+
+      const allAfter101 = await store.list(sessionId, 100);
+      expect(allAfter101.map((d) => d.id)).not.toContain(storedIds[0]);
+      expect(allAfter101[0].id).toBe(storedIds[1]);
+      expect(allAfter101[allAfter101.length - 1].id).toBe(id101);
 
       // GET returns an empty list for an unknown/empty session.
       const emptyGetRes = await handler(
@@ -552,7 +562,7 @@ describe("createDrawingsHandler", () => {
         drawings: [],
       });
 
-      // GET returns the newest 60 drawings, oldest first (indices 40..99).
+      // GET returns the newest 60 drawings, oldest first (indices 41..99 plus id101).
       const getRes = await handler(
         new Request(`${BASE_URL}?s=${encodeURIComponent(sessionId)}`, {
           method: "GET",
@@ -562,7 +572,62 @@ describe("createDrawingsHandler", () => {
       expectStandardHeaders(getRes);
       const listed = (await getRes.json()) as { drawings: Drawing[] };
       expect(listed.drawings).toHaveLength(60);
-      expect(listed.drawings.map((d) => d.id)).toEqual(storedIds.slice(40));
+      expect(listed.drawings.map((d) => d.id)).toEqual([
+        ...storedIds.slice(41),
+        id101,
+      ]);
+    });
+
+    it("returns 409 tank_full without leaking errors if deleting the oldest fails", async () => {
+      const baseStore = createMemoryStore();
+      const sessionId = newId();
+      const png = makePng(32, 32);
+
+      for (let i = 0; i < 100; i += 1) {
+        await baseStore.save({
+          id: newId(),
+          sessionId,
+          templateId: "fish-basic",
+          png,
+        });
+      }
+
+      const secretRemoveError = "SECRET_DELETE_KEY_XYZ987";
+      const saveSpy = vi.fn(baseStore.save.bind(baseStore));
+      const failingRemoveStore: DrawingStore = {
+        save: saveSpy,
+        list: baseStore.list.bind(baseStore),
+        count: baseStore.count.bind(baseStore),
+        async removeOldest() {
+          throw new Error(secretRemoveError);
+        },
+      };
+
+      const { notifier, calls } = createSpyNotifier();
+      const handler = createDrawingsHandler({
+        store: failingRemoveStore,
+        notifier,
+      });
+
+      const res = await handler(
+        makePostRequest({
+          sessionId,
+          id: newId(),
+          templateId: "fish-basic",
+          body: png,
+        }),
+      );
+
+      expect(res.status).toBe(409);
+      expectStandardHeaders(res);
+      const text = await res.text();
+      expect(text).not.toContain(secretRemoveError);
+      expect(JSON.parse(text) as { error: string }).toEqual({
+        error: "tank_full",
+      });
+      expect(saveSpy).not.toHaveBeenCalled();
+      expect(calls).toHaveLength(0);
+      expect(await baseStore.count(sessionId)).toBe(100);
     });
   });
 
@@ -582,6 +647,9 @@ describe("createDrawingsHandler", () => {
           return [];
         },
         async count() {
+          return 0;
+        },
+        async removeOldest() {
           return 0;
         },
       };
@@ -614,6 +682,9 @@ describe("createDrawingsHandler", () => {
         async count() {
           throw new Error(secretCountMessage);
         },
+        async removeOldest() {
+          return 0;
+        },
       };
 
       const countRes = await createDrawingsHandler({
@@ -642,6 +713,9 @@ describe("createDrawingsHandler", () => {
           throw new Error(secretListMessage);
         },
         async count() {
+          return 0;
+        },
+        async removeOldest() {
           return 0;
         },
       };

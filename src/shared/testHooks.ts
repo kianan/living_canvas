@@ -59,6 +59,7 @@ export interface AddDrawingOptions {
 export interface DisplayTestHook {
   addDrawing(drawing: Drawing, options?: AddDrawingOptions): Promise<void>;
   clear(): void;
+  setClock(ms: number): void;
   count(): number;
   ids(): string[];
   positions(): DisplayFishPosition[];

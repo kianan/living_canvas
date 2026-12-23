@@ -5,6 +5,8 @@ import type { DrawingStore, StoredDrawing } from "./types.js";
 export const TANKS_BUCKET = "tanks";
 export const SIGNED_URL_TTL_SECONDS = 24 * 60 * 60;
 const COUNT_LIMIT = 101;
+const REMOVE_PAGE_SIZE = 100;
+const DELETE_BATCH_SIZE = 100;
 const MAX_TEMPLATE_ID_LENGTH = 40;
 const PNG_EXTENSION = ".png";
 
@@ -43,6 +45,7 @@ export interface SupabaseStorageBucket {
     path?: string,
     options?: {
       limit?: number;
+      offset?: number;
       sortBy?: {
         column?: "created_at";
         order?: "asc" | "desc";
@@ -57,6 +60,10 @@ export interface SupabaseStorageBucket {
     expiresIn: number,
   ): Promise<{
     data: ReadonlyArray<SignedUrlResult> | null;
+    error: StorageErrorLike | null;
+  }>;
+  remove?(paths: string[]): Promise<{
+    data: unknown;
     error: StorageErrorLike | null;
   }>;
 }
@@ -272,6 +279,68 @@ export class SupabaseStore implements DrawingStore {
     }
 
     return validCount;
+  }
+
+  async removeOldest(sessionId: string, keep: number): Promise<number> {
+    const folder = sessionId.toLowerCase();
+    const safeKeep = Number.isFinite(keep) ? Math.max(0, Math.floor(keep)) : 0;
+    const bucket = this.storage.from(TANKS_BUCKET);
+
+    const validPaths: string[] = [];
+    const seenPaths = new Set<string>();
+    let offset = 0;
+    let hasMore = true;
+
+    while (hasMore) {
+      const { data, error } = await bucket.list(folder, {
+        limit: REMOVE_PAGE_SIZE,
+        offset,
+        sortBy: { column: "created_at", order: "desc" },
+      });
+
+      if (error !== null) {
+        throw toThrownError(error, "Storage list failed during removeOldest");
+      }
+
+      if (data === null || data.length === 0) {
+        hasMore = false;
+      } else {
+        for (const item of data) {
+          if (parseDrawingFileName(item.name) === null) {
+            continue;
+          }
+          const fullPath = `${folder}/${item.name}`;
+          if (!seenPaths.has(fullPath)) {
+            seenPaths.add(fullPath);
+            validPaths.push(fullPath);
+          }
+        }
+        if (data.length < REMOVE_PAGE_SIZE) {
+          hasMore = false;
+        } else {
+          offset += data.length;
+        }
+      }
+    }
+
+    if (validPaths.length <= safeKeep) {
+      return 0;
+    }
+
+    if (typeof bucket.remove !== "function") {
+      throw new Error("Storage remove is unavailable");
+    }
+
+    const toDelete = validPaths.slice(safeKeep);
+    for (let i = 0; i < toDelete.length; i += DELETE_BATCH_SIZE) {
+      const batch = toDelete.slice(i, i + DELETE_BATCH_SIZE);
+      const { error } = await bucket.remove(batch);
+      if (error !== null) {
+        throw toThrownError(error, "Storage remove failed");
+      }
+    }
+
+    return toDelete.length;
   }
 }
 
