@@ -95,6 +95,8 @@ Goal: every animal has a name, and the tank looks after itself all evening.
 | tank-05 🤖 | Name tags in the aquarium | tank-03 |
 | tank-06 🧑 | Try it with the kids | tank-05 |
 | tank-07 🤖 | Hide the QR code | tank-05 |
+| tank-08 🤖 | Seven new animals: clownfish, boxfish, parrotfish, cuttlefish, leaf sheep, sea bunny, garden eels | tank-07 |
+| tank-09 🤖 | Nine big swimmers: blue whale, whale shark, hammerhead, manta ray, dolphin, giant jellyfish, blacktip shark, mola mola, tuna | tank-08 |
 
 **Tank Keeper demo:** name a turtle, watch it swim with its name, and find a fresh tank an hour later.
 
