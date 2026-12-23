@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { cleanName } from "../shared/animalName";
 import { loadTemplateMeta } from "../shared/templateMeta";
 import type {
   AddDrawingOptions,
@@ -31,6 +32,20 @@ import {
   type MotionKind,
   type MotionPose,
 } from "./motions";
+import {
+  computeAlphaVerticalBounds,
+  createNameTagState,
+  stepNameTags,
+  type AlphaVerticalBounds,
+  type NameTagEnvironment,
+  type NameTagInput,
+  type NameTagPlacement,
+  type NameTagState,
+} from "./nameTag";
+import {
+  NameTagTexturePool,
+  type NameTagTextureAsset,
+} from "./nameTagTexture";
 import { buildPuffyShape, PUFFY_DEFAULT_GRID_WIDTH } from "./puffyShape";
 import {
   createQualityState,
@@ -196,6 +211,7 @@ interface FishEntry {
   readonly id: string;
   readonly instanceId: number;
   readonly addedOrder: number;
+  readonly name: string | null;
   readonly width: number;
   readonly height: number;
   readonly bend: number;
@@ -204,6 +220,7 @@ interface FishEntry {
   readonly motionKind: MotionKind;
   readonly noseDir: SwimHeading;
   readonly alphaGrid: AlphaGrid;
+  readonly shapeBounds: AlphaVerticalBounds;
   readonly textureSource: TextureImageSource;
   geometry: THREE.BufferGeometry;
   material: THREE.MeshBasicMaterial;
@@ -211,6 +228,11 @@ interface FishEntry {
   isPuffyFading: boolean;
   texture: THREE.Texture;
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  tagAsset: NameTagTextureAsset | null;
+  tagMaterial: THREE.MeshBasicMaterial | null;
+  tagMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null;
+  tagReleased: boolean;
+  tagPlacement: NameTagPlacement | null;
   gpuDisposed: boolean;
   savedVisualState: SavedFishVisualState | null;
   readonly waveUniforms: BodyWaveUniforms;
@@ -225,11 +247,26 @@ interface FishEntry {
   renderRotationY: number;
   renderTilt: number;
   renderTurn: number;
+  stageVisible: boolean;
+  stageOpacity: number;
   phase: StagePhase;
   joinFrom: StagePoseSnapshot | null;
   leaveStart: StagePoseSnapshot | null;
   leaveTargetX: number;
   exitDirection: 1 | -1;
+}
+
+function createNameTagMaterial(
+  texture: THREE.CanvasTexture,
+): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    fog: false,
+    side: THREE.FrontSide,
+  });
 }
 
 function computePlaneSize(
@@ -720,7 +757,9 @@ export class DisplayScene {
   private readonly splashes: SplashInstance[] = [];
   private readonly loadingIds = new Set<string>();
   private readonly frameSamples = new Float64Array(FRAME_TIME_WINDOW);
+  private readonly nameTagPool = new NameTagTexturePool();
 
+  private nameTagState: NameTagState = createNameTagState();
   private stagecraft: StagecraftState;
   private releaseState: ReleaseState = createReleaseState();
   private stayDurationMs: number | null;
@@ -931,6 +970,29 @@ export class DisplayScene {
       scaled.width,
       scaled.height,
     );
+    const shapeBounds = computeAlphaVerticalBounds(
+      alphaGrid.alpha,
+      alphaGrid.alphaWidth,
+      alphaGrid.alphaHeight,
+    );
+    const cleanedName = cleanName(drawing.name) ?? null;
+    let tagAsset: NameTagTextureAsset | null = null;
+    let tagMaterial: THREE.MeshBasicMaterial | null = null;
+    let tagMesh: THREE.Mesh<
+      THREE.PlaneGeometry,
+      THREE.MeshBasicMaterial
+    > | null = null;
+
+    if (cleanedName !== null) {
+      tagAsset = this.nameTagPool.acquire(cleanedName);
+      const tagGeo = this.nameTagPool.getGeometry();
+      if (!this.contextLost && tagAsset.texture && tagGeo) {
+        tagMaterial = createNameTagMaterial(tagAsset.texture);
+        tagMesh = new THREE.Mesh(tagGeo, tagMaterial);
+        tagMesh.visible = false;
+      }
+    }
+
     const { geometry, material, isPuffyMaterial } = this.buildFishRenderables(
       this.currentLook,
       alphaGrid,
@@ -975,6 +1037,7 @@ export class DisplayScene {
       id: drawing.id,
       instanceId: stageItem.instanceId,
       addedOrder,
+      name: cleanedName,
       width,
       height,
       bend: meta.bend,
@@ -983,6 +1046,7 @@ export class DisplayScene {
       motionKind,
       noseDir,
       alphaGrid,
+      shapeBounds,
       textureSource: scaled.source,
       geometry,
       material,
@@ -990,6 +1054,11 @@ export class DisplayScene {
       isPuffyFading: false,
       texture,
       mesh,
+      tagAsset,
+      tagMaterial,
+      tagMesh,
+      tagReleased: false,
+      tagPlacement: null,
       gpuDisposed: false,
       savedVisualState: null,
       waveUniforms,
@@ -1004,6 +1073,8 @@ export class DisplayScene {
       renderRotationY: initialRotationY,
       renderTilt: this.reducedMotion ? 0 : initialPose.tilt,
       renderTurn: meta.facing === "front" ? 1 : initialPose.turn,
+      stageVisible: true,
+      stageOpacity: 1,
       phase: stageItem.phase,
       joinFrom: null,
       leaveStart: null,
@@ -1018,6 +1089,9 @@ export class DisplayScene {
     this.applyActiveStagePose(entry, stageItem, qrRect);
 
     this.scene.add(mesh);
+    if (tagMesh) {
+      this.scene.add(tagMesh);
+    }
     this.fishById.set(drawing.id, entry);
     this.activeByInstanceId.set(entry.instanceId, entry);
     this.insertByAddedOrder(entry);
@@ -1045,6 +1119,7 @@ export class DisplayScene {
     }
 
     this.evictExcessFish();
+    this.updateNameTags(0);
     this.updateRenderOrder();
     this.updateStatsOverlay(performance.now(), true);
   }
@@ -1068,6 +1143,7 @@ export class DisplayScene {
       this.disposeFishEntry(entry);
     }
 
+    this.nameTagState = createNameTagState();
     this.clearSplashes();
     this.updateStatsOverlay(performance.now(), true);
   }
@@ -1126,6 +1202,7 @@ export class DisplayScene {
       }
     }
 
+    this.updateNameTags(0);
     this.updateRenderOrder();
     this.updateStatsOverlay(performance.now(), true);
   }
@@ -1183,7 +1260,7 @@ export class DisplayScene {
       const worldWidth = entry.width * entry.renderScale;
       const worldHeight = entry.height * entry.renderScale;
 
-      return {
+      const base: DisplayFishPosition = {
         id: entry.id,
         x: entry.renderX,
         y: entry.renderY,
@@ -1200,6 +1277,25 @@ export class DisplayScene {
         motion: entry.motionKind,
         tilt: entry.renderTilt,
       };
+
+      if (entry.name !== null && entry.tagPlacement !== null) {
+        return {
+          ...base,
+          name: entry.name,
+          nameTag: {
+            x: entry.tagPlacement.screenX,
+            y: entry.tagPlacement.screenY,
+            width: entry.tagPlacement.width,
+            height: entry.tagPlacement.height,
+            letterHeight: entry.tagPlacement.letterHeight,
+            opacity: entry.tagPlacement.opacity,
+            visible: entry.tagPlacement.visible,
+            side: entry.tagPlacement.side,
+          },
+        };
+      }
+
+      return base;
     });
   }
 
@@ -1243,6 +1339,8 @@ export class DisplayScene {
       prevMaterial.dispose();
     }
 
+    this.updateNameTags(0);
+    this.updateRenderOrder();
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -1331,6 +1429,7 @@ export class DisplayScene {
     this.statsOverlay?.dispose();
     this.frameWindow.clear();
     this.clear();
+    this.nameTagPool.disposeAll();
     this.waterScenery.dispose();
     this.scene.background = null;
     this.backgroundTexture?.dispose();
@@ -1568,6 +1667,8 @@ export class DisplayScene {
       totalScale,
     );
     entry.mesh.visible = pose.visible;
+    entry.stageVisible = pose.visible;
+    entry.stageOpacity = pose.opacity;
     entry.material.depthTest = !(
       item.phase === "showing" && pose.z < MAX_DEPTH_Z + 0.01
     );
@@ -1635,6 +1736,8 @@ export class DisplayScene {
     entry.mesh.rotation.z = 0;
     entry.mesh.scale.setScalar(totalScale);
     entry.mesh.visible = pose.visible;
+    entry.stageVisible = pose.visible;
+    entry.stageOpacity = pose.opacity;
     entry.material.depthTest = true;
     this.applyMaterialOpacity(entry, pose.opacity);
   }
@@ -1883,6 +1986,7 @@ export class DisplayScene {
       return;
     }
     if (this.removeActiveEntryAndLeave(step.releaseId)) {
+      this.updateNameTags(0);
       this.updateRenderOrder();
       this.updateStatsOverlay(performance.now(), true);
       this.onAnimalReleased?.([step.releaseId]);
@@ -1914,6 +2018,20 @@ export class DisplayScene {
     }
     this.activeByInstanceId.delete(entry.instanceId);
     this.leavingByInstanceId.delete(entry.instanceId);
+    if (entry.tagMesh) {
+      this.scene.remove(entry.tagMesh);
+      entry.tagMesh = null;
+    }
+    if (entry.tagMaterial) {
+      entry.tagMaterial.dispose();
+      entry.tagMaterial = null;
+    }
+    if (entry.name !== null && !entry.tagReleased) {
+      entry.tagReleased = true;
+      this.nameTagPool.release(entry.name);
+    }
+    entry.tagAsset = null;
+    entry.tagPlacement = null;
     if (!entry.gpuDisposed) {
       this.scene.remove(entry.mesh);
       entry.geometry.dispose();
@@ -1922,6 +2040,92 @@ export class DisplayScene {
       entry.gpuDisposed = true;
     }
     entry.savedVisualState = null;
+  }
+
+  private updateNameTags(dt: number): void {
+    const namedEntries: FishEntry[] = [];
+    const inputs: NameTagInput[] = [];
+
+    const collect = (list: readonly FishEntry[]): void => {
+      for (let i = 0; i < list.length; i += 1) {
+        const entry = list[i];
+        if (entry.name === null || entry.tagAsset === null) {
+          continue;
+        }
+        namedEntries.push(entry);
+        inputs.push({
+          id: String(entry.instanceId),
+          name: entry.name,
+          x: entry.renderX,
+          y: entry.renderY,
+          z: entry.renderZ,
+          width: entry.width,
+          height: entry.height,
+          crowdScale: this.crowd,
+          stageScale: entry.renderStageScale,
+          phase: entry.phase,
+          shapeBounds: entry.shapeBounds,
+          widthToLetterRatio: entry.tagAsset.widthToLetterRatio,
+          stageVisible: entry.stageVisible,
+          stageOpacity: entry.stageOpacity,
+        });
+      }
+    };
+
+    collect(this.fishEntries);
+    collect(this.leavingEntries);
+
+    if (inputs.length === 0) {
+      if (this.nameTagState.entries.size > 0) {
+        this.nameTagState = createNameTagState();
+      }
+      return;
+    }
+
+    const env: NameTagEnvironment = {
+      viewportWidth: Math.max(1, window.innerWidth),
+      viewportHeight: Math.max(1, window.innerHeight),
+      cameraZ: this.camera.position.z,
+      cameraFovDeg: this.camera.fov,
+      minDepthZ: MIN_DEPTH_Z,
+      maxDepthZ: MAX_DEPTH_Z,
+      qrRect: this.getQrRect(),
+      reducedMotion: this.reducedMotion,
+    };
+
+    const result = stepNameTags(this.nameTagState, inputs, dt, env);
+    this.nameTagState = result.state;
+
+    for (let i = 0; i < namedEntries.length; i += 1) {
+      const entry = namedEntries[i];
+      const placement = result.placements.get(String(entry.instanceId)) ?? null;
+      entry.tagPlacement = placement;
+
+      if (!entry.tagMesh || !entry.tagMaterial || !entry.tagAsset) {
+        continue;
+      }
+      if (!placement || !placement.visible) {
+        entry.tagMesh.visible = false;
+        continue;
+      }
+
+      const quadHeightPx =
+        placement.letterHeight * entry.tagAsset.quadHeightToLetterRatio;
+      const quadWidthPx = quadHeightPx * entry.tagAsset.quadAspect;
+      const worldQuadWidth = quadWidthPx / placement.pxPerUnit;
+      const worldQuadHeight = quadHeightPx / placement.pxPerUnit;
+
+      entry.tagMesh.position.set(
+        placement.worldX,
+        placement.worldY,
+        placement.worldZ,
+      );
+      entry.tagMesh.rotation.set(0, 0, 0);
+      entry.tagMesh.scale.set(worldQuadWidth, worldQuadHeight, 1);
+      entry.tagMesh.visible = true;
+      entry.tagMaterial.opacity = placement.opacity;
+      entry.tagMaterial.depthTest = entry.material.depthTest;
+    }
   }
 
   private updateRenderOrder(): void {
@@ -1944,13 +2148,28 @@ export class DisplayScene {
 
     regular.sort((a, b) => a.renderZ - b.renderZ);
     for (let i = 0; i < regular.length; i += 1) {
-      regular[i].mesh.renderOrder = i;
+      const baseOrder = i * 2;
+      regular[i].mesh.renderOrder = baseOrder;
+      const tagMesh = regular[i].tagMesh;
+      if (tagMesh) {
+        tagMesh.renderOrder = baseOrder + 1;
+      }
     }
     for (let i = 0; i < arriving.length; i += 1) {
-      arriving[i].mesh.renderOrder = ARRIVING_RENDER_ORDER + i;
+      const baseOrder = ARRIVING_RENDER_ORDER + i * 2;
+      arriving[i].mesh.renderOrder = baseOrder;
+      const tagMesh = arriving[i].tagMesh;
+      if (tagMesh) {
+        tagMesh.renderOrder = baseOrder + 1;
+      }
     }
     for (let i = 0; i < showing.length; i += 1) {
-      showing[i].mesh.renderOrder = SHOWING_RENDER_ORDER + i;
+      const baseOrder = SHOWING_RENDER_ORDER + i * 2;
+      showing[i].mesh.renderOrder = baseOrder;
+      const tagMesh = showing[i].tagMesh;
+      if (tagMesh) {
+        tagMesh.renderOrder = baseOrder + 1;
+      }
     }
   }
 
@@ -2075,6 +2294,14 @@ export class DisplayScene {
 
     const allEntries = [...this.fishEntries, ...this.leavingEntries];
     for (const entry of allEntries) {
+      if (entry.tagMesh) {
+        this.scene.remove(entry.tagMesh);
+        entry.tagMesh = null;
+      }
+      if (entry.tagMaterial) {
+        entry.tagMaterial.dispose();
+        entry.tagMaterial = null;
+      }
       if (entry.gpuDisposed) {
         continue;
       }
@@ -2092,6 +2319,8 @@ export class DisplayScene {
       entry.texture.dispose();
       entry.gpuDisposed = true;
     }
+
+    this.nameTagPool.releaseGpu();
   }
 
   private rebuildAfterContextRestore(): void {
@@ -2199,7 +2428,31 @@ export class DisplayScene {
       this.scene.add(mesh);
     }
 
+    this.nameTagPool.rebuildGpu();
+    const restoredTagGeo = this.nameTagPool.getGeometry();
+    for (const entry of allEntries) {
+      if (entry.name !== null && !entry.tagReleased && restoredTagGeo) {
+        const asset = this.nameTagPool.getAsset(entry.name);
+        if (asset && asset.texture) {
+          entry.tagAsset = asset;
+          if (!entry.tagMesh) {
+            const tagMaterial = createNameTagMaterial(asset.texture);
+            const tagMesh = new THREE.Mesh(restoredTagGeo, tagMaterial);
+            tagMesh.visible = false;
+            entry.tagMaterial = tagMaterial;
+            entry.tagMesh = tagMesh;
+            this.scene.add(tagMesh);
+          } else if (entry.tagMaterial) {
+            entry.tagMesh.geometry = restoredTagGeo;
+            entry.tagMaterial.map = asset.texture;
+            entry.tagMaterial.needsUpdate = true;
+          }
+        }
+      }
+    }
+
     this.applyQualitySettings(true);
+    this.updateNameTags(0);
     this.updateRenderOrder();
     this.renderer.render(this.scene, this.camera);
     this.updateStatsOverlay(performance.now(), true);
@@ -2268,6 +2521,7 @@ export class DisplayScene {
     this.renderer.setPixelRatio(this.getTargetPixelRatio());
     this.renderer.setSize(width, height);
     this.waterScenery.resize(this.getWaterViewport());
+    this.updateNameTags(0);
     if (!this.contextLost) {
       this.renderer.render(this.scene, this.camera);
     }
@@ -2497,6 +2751,7 @@ export class DisplayScene {
       }
 
       this.updateSplashes(dt);
+      this.updateNameTags(dt);
       this.updateRenderOrder();
     }
 

@@ -27,6 +27,17 @@ export type DisplayFishPhase = "arriving" | "showing" | "swimming" | "leaving";
 
 export type DisplayArrivalKind = "live" | "existing" | "instant";
 
+export interface DisplayNameTagScreenRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly letterHeight: number;
+  readonly opacity: number;
+  readonly visible: boolean;
+  readonly side: "below" | "above";
+}
+
 export interface DisplayFishPosition {
   readonly id: string;
   readonly x: number;
@@ -43,6 +54,8 @@ export interface DisplayFishPosition {
   readonly phase?: DisplayFishPhase;
   readonly motion?: string;
   readonly tilt?: number;
+  readonly name?: string;
+  readonly nameTag?: DisplayNameTagScreenRect;
 }
 
 export interface AddDrawingOptions {
