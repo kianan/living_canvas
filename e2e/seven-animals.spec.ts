@@ -557,7 +557,7 @@ test("AC5: a sea slug that changes direction is turned the other way; garden eel
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 
-  await page.evaluate(async (imgUrl) => {
+  const slugStart = await page.evaluate(async (imgUrl) => {
     const display = window.__lc?.display;
     if (!display) {
       throw new Error("Display test hook unavailable");
@@ -580,6 +580,8 @@ test("AC5: a sea slug that changes direction is turned the other way; garden eel
         arrival: "instant",
       },
     );
+    // Read at once: on a slow machine the slug may have turned before the eels are loaded.
+    const slug = display.positions().find((p) => p.id === "slug-turn-test");
     // Spawn garden eels inside the QR area (triggers duck + leftward glide) and mid-tank.
     await display.addDrawing(
       {
@@ -609,12 +611,9 @@ test("AC5: a sea slug that changes direction is turned the other way; garden eel
         arrival: "instant",
       },
     );
+    return slug;
   }, TINY_PNG_DATA_URL);
 
-  const initial = await page.evaluate(
-    () => window.__lc?.display?.positions() ?? [],
-  );
-  const slugStart = initial.find((p) => p.id === "slug-turn-test");
   expect(slugStart?.motion).toBe("crawl");
   expect(slugStart?.heading).toBe(-1);
   expect(slugStart?.turn ?? 0).toBeLessThan(-0.9);
