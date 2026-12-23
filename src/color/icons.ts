@@ -251,3 +251,29 @@ export function createBubbleIcon(): SVGSVGElement {
 
   return svg;
 }
+
+export function createTagIcon(): SVGSVGElement {
+  const svg = createIconRoot("btn-icon name-tag-icon");
+  const strokeAttrs = {
+    stroke: "currentColor",
+    "stroke-width": "2.1",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+  };
+  appendPath(
+    svg,
+    "M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V4a1 1 0 0 1 1-1h9l7.6 7.6a2 2 0 0 1 0 2.8Z",
+    {
+      ...strokeAttrs,
+      fill: "currentColor",
+      "fill-opacity": "0.14",
+    },
+  );
+  const hole = document.createElementNS(SVG_NS, "circle");
+  hole.setAttribute("cx", "7.5");
+  hole.setAttribute("cy", "7.5");
+  hole.setAttribute("r", "1.4");
+  hole.setAttribute("fill", "currentColor");
+  svg.append(hole);
+  return svg;
+}

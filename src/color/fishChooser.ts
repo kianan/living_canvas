@@ -1,3 +1,4 @@
+import { cleanName } from "../shared/animalName";
 import { newId } from "../shared/id";
 import {
   parseTemplateSvg,
@@ -22,6 +23,7 @@ export interface RestoredFishDraft {
   readonly templateId: string;
   readonly drawingId: string;
   readonly png: ArrayBuffer;
+  readonly name?: string;
 }
 
 interface FishDraft {
@@ -29,6 +31,7 @@ interface FishDraft {
   paint: PaintSnapshot | null;
   previewDataUrl: string | null;
   pendingPng: ArrayBuffer | null;
+  name?: string;
 }
 
 type ChooserMode = "modal" | "after-send";
@@ -52,6 +55,9 @@ export interface FishChooserController {
   readonly button: HTMLButtonElement | null;
   getCurrentTemplateId(): string;
   getCurrentDrawingId(): string;
+  getCurrentName(): string | undefined;
+  setCurrentName(name: string | undefined): void;
+  clearName(templateId: string): void;
   resetSentFish(templateId: string): void;
   openAfterSend(): void;
   syncLocked(locked: boolean): void;
@@ -142,6 +148,7 @@ export function createFishChooser({
         paint: null,
         previewDataUrl: null,
         pendingPng: null,
+        name: undefined,
       };
       drafts.set(templateId, draft);
     }
@@ -150,14 +157,16 @@ export function createFishChooser({
 
   for (const restored of restoredDrafts) {
     const isInitial = restored.templateId === initialTemplate.id;
+    const hasPendingPng = !isInitial && restored.png.byteLength > 0;
     const draft: FishDraft = {
       drawingId: restored.drawingId,
       paint: null,
       previewDataUrl: null,
-      pendingPng: isInitial ? null : restored.png,
+      pendingPng: hasPendingPng ? restored.png : null,
+      name: cleanName(restored.name),
     };
     drafts.set(restored.templateId, draft);
-    if (!isInitial) {
+    if (hasPendingPng) {
       void decodePngPreviewDataUrl(restored.png).then((previewDataUrl) => {
         if (
           previewDataUrl &&
@@ -250,8 +259,10 @@ export function createFishChooser({
         const pendingPng = targetDraft.pendingPng;
         targetDraft.pendingPng = null;
         await canvas.setTemplate(target.svgString, null);
-        await canvas.restorePaintPng(pendingPng);
-        targetDraft.previewDataUrl = canvas.exportPaintPreviewDataUrl();
+        if (pendingPng.byteLength > 0) {
+          await canvas.restorePaintPng(pendingPng);
+          targetDraft.previewDataUrl = canvas.exportPaintPreviewDataUrl();
+        }
       } else {
         await canvas.setTemplate(target.svgString, targetDraft.paint);
       }
@@ -463,12 +474,20 @@ export function createFishChooser({
     button,
     getCurrentTemplateId: () => currentTemplateId,
     getCurrentDrawingId: () => getDraft(currentTemplateId).drawingId,
+    getCurrentName: () => getDraft(currentTemplateId).name,
+    setCurrentName: (name: string | undefined) => {
+      getDraft(currentTemplateId).name = cleanName(name);
+    },
+    clearName: (templateId: string) => {
+      getDraft(templateId).name = undefined;
+    },
     resetSentFish: (templateId: string) => {
       const draft = getDraft(templateId);
       draft.drawingId = newId();
       draft.paint = null;
       draft.previewDataUrl = null;
       draft.pendingPng = null;
+      draft.name = undefined;
     },
     openAfterSend: () => {
       openChooser("after-send");
@@ -488,6 +507,7 @@ export function createFishChooser({
       draft.paint = null;
       draft.previewDataUrl = null;
       draft.pendingPng = null;
+      draft.name = undefined;
       await canvas.setTemplate(svgString, null);
       onAfterSwitch?.(currentTemplateId);
     },

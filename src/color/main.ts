@@ -12,6 +12,8 @@ import {
   type DraftAutoSaver,
 } from "./drafts";
 import { createFishChooser } from "./fishChooser";
+import { createNameSuggestionsStore } from "./nameSuggestions";
+import { createNameTag, type NameTagController } from "./nameTag";
 import { createSendFlow, type SendFlow } from "./sendFlow";
 import { loadTemplateSvg } from "./template";
 import { buildToolbar, type BuiltToolbar } from "./toolbar";
@@ -116,6 +118,7 @@ async function initColorPage(
     let sendFlow: SendFlow | null = null;
     let toolbar: BuiltToolbar | null = null;
     let autoSaver: DraftAutoSaver | null = null;
+    let nameTag: NameTagController | null = null;
     const syncUi = (): void => {
       sendFlow?.syncCanvasState();
       toolbar?.syncState(sendFlow?.isLocked() ?? false);
@@ -144,7 +147,7 @@ async function initColorPage(
     const initialDraft = tankDrafts.drafts.find(
       (draft) => draft.templateId === initialTemplateId,
     );
-    if (initialDraft) {
+    if (initialDraft && initialDraft.png.byteLength > 0) {
       await canvas.restorePaintPng(initialDraft.png);
     }
 
@@ -174,11 +177,32 @@ async function initColorPage(
         await autoSaver?.flushAsync();
       },
       onAfterSwitch: (nextTemplateId) => {
+        nameTag?.syncName(fishChooser.getCurrentName());
         autoSaver?.onTemplateChanged(nextTemplateId);
         syncUi();
       },
     });
-    if (fishChooser.button) canvasArea.prepend(fishChooser.button);
+
+    const nameSuggestions = createNameSuggestionsStore();
+    nameTag = createNameTag({
+      app,
+      canvas,
+      suggestions: nameSuggestions,
+      isLocked: () => sendFlow?.isLocked() ?? false,
+      getCurrentName: () => fishChooser.getCurrentName(),
+      onCommitName: (nextName) => {
+        sendFlow?.clearError();
+        fishChooser.setCurrentName(nextName);
+        nameTag?.syncName(fishChooser.getCurrentName());
+        autoSaver?.onNameChange();
+      },
+    });
+    nameTag.syncName(fishChooser.getCurrentName());
+
+    const canvasRail = box("canvas-rail");
+    if (fishChooser.button) canvasRail.append(fishChooser.button);
+    canvasRail.append(nameTag.button);
+    canvasArea.prepend(canvasRail);
 
     autoSaver = createDraftAutoSaver({
       store: draftStore,
@@ -189,12 +213,15 @@ async function initColorPage(
       getFishInfo: () => ({
         templateId: fishChooser.getCurrentTemplateId(),
         drawingId: fishChooser.getCurrentDrawingId(),
+        name: fishChooser.getCurrentName(),
       }),
       exportPaintPng: () => canvas.exportPaintPng(),
       exportPaintPngSync: () => canvas.exportPaintPngSync(),
     });
     for (const draft of tankDrafts.drafts) {
-      autoSaver.markRestored(draft.templateId);
+      if (draft.png.byteLength > 0) {
+        autoSaver.markRestored(draft.templateId);
+      }
     }
     autoSaver.attachLifecycleListeners();
 
@@ -204,20 +231,25 @@ async function initColorPage(
       getFishInfo: () => ({
         templateId: fishChooser.getCurrentTemplateId(),
         drawingId: fishChooser.getCurrentDrawingId(),
+        name: fishChooser.getCurrentName(),
       }),
       workspace,
       onLockChange: (locked) => {
         toolbar?.syncState(locked);
         fishChooser.syncLocked(locked);
+        nameTag?.syncLocked(locked);
       },
       onBeforeSend: async () => {
         await autoSaver?.ensureSavedBeforeSend();
       },
       onSent: async (info) => {
+        fishChooser.clearName(info.templateId);
+        nameTag?.syncName(fishChooser.getCurrentName());
         await autoSaver?.markSent(info.templateId);
       },
       onColorAnother: (sentId) => {
         fishChooser.resetSentFish(sentId);
+        nameTag?.syncName(fishChooser.getCurrentName());
         fishChooser.openAfterSend();
       },
     });
