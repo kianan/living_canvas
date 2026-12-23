@@ -16,20 +16,24 @@ import {
   WEBGL_FALLBACK_MESSAGE,
   type DisplayScene,
 } from "./scene";
+import {
+  createDisplaySettingsStore,
+  resolveAquariumHeading,
+} from "./settings";
+import { createDisplaySettingsMenu } from "./settingsMenu";
+import { isTypingTarget } from "./settingsVisibility";
 import { DisplayTankSync } from "./tankSync";
 import { createWakeLockController } from "./wakeLock";
 
 const page = getPageMeta("display");
 const app = document.querySelector<HTMLElement>("#app") ?? document.body;
 
-const heading = document.querySelector("h1");
-if (heading) {
-  heading.textContent = page.heading;
-} else {
-  const h1 = document.createElement("h1");
-  h1.textContent = page.heading;
-  app.prepend(h1);
+const existingHeading = document.querySelector<HTMLHeadingElement>("h1");
+const heading = existingHeading ?? document.createElement("h1");
+if (!existingHeading) {
+  app.prepend(heading);
 }
+heading.textContent = page.heading;
 
 document.title = page.title;
 
@@ -101,13 +105,17 @@ function getSafeLocalStorage(): SessionStorage {
 }
 
 function getOrCreateQrElements(): {
+  qrLink: HTMLAnchorElement;
   qrImage: HTMLImageElement;
-  joinUrlEl: HTMLElement;
+  joinUrlEl: HTMLAnchorElement;
 } {
   let qrCard = document.querySelector<HTMLElement>(".qr-card");
+  let qrLink = document.querySelector<HTMLAnchorElement>(
+    '[data-testid="qr-link"]',
+  );
   let qrImage = document.querySelector<HTMLImageElement>('[data-testid="qr"]');
-  let joinUrlEl = document.querySelector<HTMLElement>(
-    '[data-testid="join-url"]',
+  let joinUrlEl = document.querySelector<HTMLAnchorElement>(
+    'a[data-testid="join-url"]',
   );
 
   if (!qrCard) {
@@ -124,17 +132,46 @@ function getOrCreateQrElements(): {
     qrImage.width = 180;
     qrImage.height = 180;
     qrImage.alt = "QR code to open the coloring page for this tank";
-    qrCard.prepend(qrImage);
+  }
+
+  if (!qrLink) {
+    qrLink = document.createElement("a");
+    qrLink.className = "qr-link";
+    qrLink.dataset.testid = "qr-link";
+    qrLink.target = "_blank";
+    qrLink.rel = "noopener";
+    qrLink.append(qrImage);
+    qrCard.prepend(qrLink);
+  } else {
+    qrLink.target = "_blank";
+    qrLink.rel = "noopener";
+    if (!qrLink.contains(qrImage)) {
+      qrLink.append(qrImage);
+    }
   }
 
   if (!joinUrlEl) {
-    joinUrlEl = document.createElement("p");
+    const existingJoin = document.querySelector<HTMLElement>(
+      '[data-testid="join-url"]',
+    );
+    joinUrlEl = document.createElement("a");
     joinUrlEl.className = "join-url";
     joinUrlEl.dataset.testid = "join-url";
-    qrCard.append(joinUrlEl);
+    joinUrlEl.target = "_blank";
+    joinUrlEl.rel = "noopener";
+    joinUrlEl.tabIndex = 0;
+    if (existingJoin) {
+      existingJoin.replaceWith(joinUrlEl);
+    } else {
+      qrCard.append(joinUrlEl);
+    }
+  } else {
+    joinUrlEl.target = "_blank";
+    joinUrlEl.rel = "noopener";
+    joinUrlEl.tabIndex = 0;
   }
 
-  return { qrImage, joinUrlEl };
+  return { qrLink, qrImage, joinUrlEl };
 }
 
 export type SessionChangeListener = (sessionId: string) => void;
@@ -152,7 +189,23 @@ export function onSessionChange(listener: SessionChangeListener): () => void {
 }
 
 const storage = getSafeLocalStorage();
-const { qrImage, joinUrlEl } = getOrCreateQrElements();
+const settingsStore = createDisplaySettingsStore(storage);
+
+const applyAquariumHeading = (aquariumName: string): void => {
+  heading.textContent = resolveAquariumHeading(aquariumName, page.heading);
+};
+
+applyAquariumHeading(settingsStore.get().aquariumName);
+const unsubscribeSettings = settingsStore.onChange((next) => {
+  applyAquariumHeading(next.aquariumName);
+});
+
+const settingsMenu = createDisplaySettingsMenu({
+  container: document.body,
+  settings: settingsStore,
+});
+
+const { qrLink, qrImage, joinUrlEl } = getOrCreateQrElements();
 let qrRenderToken = 0;
 
 async function applySession(
@@ -162,6 +215,8 @@ async function applySession(
   app.dataset.sessionId = sessionId;
   const joinUrl = buildJoinUrl(window.location.origin, sessionId);
   joinUrlEl.textContent = joinUrl;
+  joinUrlEl.href = joinUrl;
+  qrLink.href = joinUrl;
 
   tankSync.connect(sessionId, options);
 
@@ -195,7 +250,15 @@ if (isTestMode()) {
 void applySession(getOrCreateSessionId(storage));
 
 const handleKeyDown = (event: KeyboardEvent): void => {
+  if (event.key === "Escape" && settingsMenu.isOpen()) {
+    event.preventDefault();
+    settingsMenu.close();
+    return;
+  }
   if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
+    return;
+  }
+  if (event.isComposing || isTypingTarget(event.target)) {
     return;
   }
   const key = event.key.toLowerCase();
@@ -205,6 +268,9 @@ const handleKeyDown = (event: KeyboardEvent): void => {
     activeScene?.toggleLook();
   } else if (key === "f") {
     void toggleFullscreen();
+  } else if (key === "s") {
+    event.preventDefault();
+    settingsMenu.toggle();
   }
 };
 
@@ -215,6 +281,8 @@ const handlePageHide = (): void => {
   pageDisposed = true;
   window.removeEventListener("keydown", handleKeyDown);
   window.removeEventListener("pagehide", handlePageHide);
+  unsubscribeSettings();
+  settingsMenu.dispose();
   pointerHider.dispose();
   wakeLock.dispose();
   tankSync.dispose();
