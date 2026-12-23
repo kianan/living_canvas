@@ -2,8 +2,27 @@ import { z } from "zod";
 
 export const DISPLAY_SETTINGS_STORAGE_KEY = "lc.displaySettings";
 export const ANIMALS_STAY_STORAGE_KEY = "lc.animalsStay";
+export const SHOW_QR_STORAGE_KEY = "lc.showQr";
 export const MAX_AQUARIUM_NAME_LENGTH = 30;
 export const DEFAULT_AQUARIUM_HEADING = "Aquarium";
+
+export const showQrSchema = z.boolean();
+
+export const showQrSettingsFieldSchemas = {
+  showQr: showQrSchema,
+};
+
+export const showQrSettingsSchema = z.object(showQrSettingsFieldSchemas);
+
+export type ShowQrSettings = z.infer<typeof showQrSettingsSchema>;
+
+export type ShowQrSettingsStore = SettingsStore<ShowQrSettings>;
+
+export const DEFAULT_SHOW_QR_SETTINGS: Readonly<ShowQrSettings> = Object.freeze(
+  {
+    showQr: true,
+  },
+);
 
 export const ANIMALS_STAY_OPTIONS = [
   { value: "full", label: "Until the tank is full", durationMs: null },
@@ -319,5 +338,35 @@ export function createAnimalsStaySettingsStore(
     storageKey: ANIMALS_STAY_STORAGE_KEY,
     schemas: animalsStaySettingsFieldSchemas,
     defaults: DEFAULT_ANIMALS_STAY_SETTINGS,
+  });
+}
+
+export function parseShowQrSettings(raw: unknown): ShowQrSettings {
+  return parseSettingsObject(
+    raw,
+    showQrSettingsFieldSchemas,
+    DEFAULT_SHOW_QR_SETTINGS,
+  );
+}
+
+export function loadShowQrSettings(
+  storage: SettingsStorage = getSafeSettingsStorage(),
+): ShowQrSettings {
+  return loadSettingsFromStorage(
+    storage,
+    SHOW_QR_STORAGE_KEY,
+    showQrSettingsFieldSchemas,
+    DEFAULT_SHOW_QR_SETTINGS,
+  );
+}
+
+export function createShowQrSettingsStore(
+  storage: SettingsStorage = getSafeSettingsStorage(),
+): ShowQrSettingsStore {
+  return createSettingsStore({
+    storage,
+    storageKey: SHOW_QR_STORAGE_KEY,
+    schemas: showQrSettingsFieldSchemas,
+    defaults: DEFAULT_SHOW_QR_SETTINGS,
   });
 }

@@ -664,7 +664,10 @@ export function stepNameTags(
     };
 
     const strictQrCheck = resolveQrForBase(baseRectAtChosen, qrPadded);
-    if (!strictQrCheck.cleared) {
+    if (qrPadded === null) {
+      qrHidden = false;
+      qrHiddenHoldRemaining = 0;
+    } else if (!strictQrCheck.cleared) {
       if (!qrHidden) {
         qrHidden = true;
         qrHiddenHoldRemaining = TAG_HOLD_SECONDS;

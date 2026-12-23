@@ -77,7 +77,7 @@ const TYPING_TAG_NAMES = new Set(["INPUT", "TEXTAREA", "SELECT"]);
 
 /**
  * Returns true when an event target is an editable field where display keyboard
- * shortcuts (`N`, `L`, `F`, `S`) must do nothing.
+ * shortcuts (`N`, `L`, `F`, `S`, `Q`) must do nothing.
  */
 export function isTypingTarget(
   target: EventTarget | EventTargetLike | null,
