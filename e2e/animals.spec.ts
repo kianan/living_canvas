@@ -337,24 +337,36 @@ test("AC2: chooser shows twenty-five cards in a 5x5 grid (>= 88x88 px on iPad, >
 
     expect(cardBoxes).toHaveLength(25);
 
-    // Verify 5x5 layout: 5 rows of 5 aligned columns.
+    // Verify 5x5 layout: five rows of five cards each.
     for (let row = 0; row < 5; row += 1) {
-      const c0 = cardBoxes[row * 5];
-      for (let col = 1; col < 5; col += 1) {
-        const prev = cardBoxes[row * 5 + col - 1];
-        const curr = cardBoxes[row * 5 + col];
-        expect(Math.abs(curr.y - c0.y)).toBeLessThanOrEqual(2);
-        expect(prev.x).toBeLessThan(curr.x);
-      }
+      const r0 = cardBoxes[row * 5];
+      const r1 = cardBoxes[row * 5 + 1];
+      const r2 = cardBoxes[row * 5 + 2];
+      const r3 = cardBoxes[row * 5 + 3];
+      const r4 = cardBoxes[row * 5 + 4];
+      expect(Math.abs(r1.y - r0.y)).toBeLessThanOrEqual(2);
+      expect(Math.abs(r2.y - r0.y)).toBeLessThanOrEqual(2);
+      expect(Math.abs(r3.y - r0.y)).toBeLessThanOrEqual(2);
+      expect(Math.abs(r4.y - r0.y)).toBeLessThanOrEqual(2);
+      expect(r0.x).toBeLessThan(r1.x);
+      expect(r1.x).toBeLessThan(r2.x);
+      expect(r2.x).toBeLessThan(r3.x);
+      expect(r3.x).toBeLessThan(r4.x);
     }
     for (let col = 0; col < 5; col += 1) {
-      const r0 = cardBoxes[col];
-      for (let row = 1; row < 5; row += 1) {
-        const prev = cardBoxes[(row - 1) * 5 + col];
-        const curr = cardBoxes[row * 5 + col];
-        expect(Math.abs(curr.x - r0.x)).toBeLessThanOrEqual(2);
-        expect(prev.y).toBeLessThan(curr.y);
-      }
+      const c0 = cardBoxes[col];
+      const c1 = cardBoxes[col + 5];
+      const c2 = cardBoxes[col + 10];
+      const c3 = cardBoxes[col + 15];
+      const c4 = cardBoxes[col + 20];
+      expect(Math.abs(c1.x - c0.x)).toBeLessThanOrEqual(2);
+      expect(Math.abs(c2.x - c0.x)).toBeLessThanOrEqual(2);
+      expect(Math.abs(c3.x - c0.x)).toBeLessThanOrEqual(2);
+      expect(Math.abs(c4.x - c0.x)).toBeLessThanOrEqual(2);
+      expect(c0.y).toBeLessThan(c1.y);
+      expect(c1.y).toBeLessThan(c2.y);
+      expect(c2.y).toBeLessThan(c3.y);
+      expect(c3.y).toBeLessThan(c4.y);
     }
 
     const closeBox = await dialog
