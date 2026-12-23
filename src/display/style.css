@@ -208,6 +208,14 @@ body {
   display: none;
 }
 
+/* Laptop-height screens: beside the QR card instead of above it, so everything fits without scrolling. */
+@media (max-height: 860px) and (min-width: 900px) {
+  .settings-menu {
+    right: 236px;
+    max-height: calc(100vh - 92px);
+  }
+}
+
 .settings-menu-header {
   display: flex;
   align-items: center;
