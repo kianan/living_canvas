@@ -61,11 +61,15 @@ export function stepWavePhase(phase: number, speed: number, dt: number): number 
   return next === 0 ? 0 : next;
 }
 
+export type BodyWaveAnchor = "default" | "bottom";
+
 /**
  * Computes normalized body-wave coordinate `s` in `[0, 1]` for a mesh vertex `(x, y)`:
  * - `swimAxis === "x"`: `0` at the nose, `1` at the tail (based on `noseDir`: `+1` right, `-1` left).
- * - `swimAxis === "y"`: `0` at the top (`+height / 2`), `1` at the bottom (`-height / 2`),
+ * - `swimAxis === "y"` with `anchor === "default"`: `0` at the top (`+height / 2`), `1` at the bottom (`-height / 2`),
  *   so the lower part of a jellyfish or octopus trails and waves behind.
+ * - `swimAxis === "y"` with `anchor === "bottom"`: `0` at the bottom (`-height / 2`), `1` at the top (`+height / 2`),
+ *   so garden eels stay rooted at the sand while their tops sway.
  */
 export function bodyWaveCoordinate(
   swimAxis: "x" | "y",
@@ -74,10 +78,13 @@ export function bodyWaveCoordinate(
   width: number,
   height: number,
   noseDir: 1 | -1 = 1,
+  anchor: BodyWaveAnchor = "default",
 ): number {
   if (swimAxis === "y") {
     const safeH = Math.max(Math.abs(height), 0.0001);
-    return clamp01(0.5 - y / safeH);
+    return anchor === "bottom"
+      ? clamp01(0.5 + y / safeH)
+      : clamp01(0.5 - y / safeH);
   }
   const safeW = Math.max(Math.abs(width), 0.0001);
   return clamp01(0.5 - noseDir * (x / safeW));

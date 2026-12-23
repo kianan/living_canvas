@@ -1048,8 +1048,8 @@ body {
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--chooser-cols, 3), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--chooser-cols, 3), minmax(0, 1fr));
   gap: 12px;
   padding: 4px;
 }
@@ -1304,24 +1304,31 @@ body {
   }
 
   .fish-chooser--after-send {
-    padding: 2px;
-    border-radius: 14px;
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    padding: max(8px, env(safe-area-inset-top))
+      max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left));
+    background: rgba(15, 23, 42, 0.48);
+    border-radius: 0;
   }
 
   .fish-chooser--after-send .fish-chooser-panel {
-    max-height: 100%;
-    padding: 4px;
-    gap: 4px;
-    border-radius: 12px;
+    max-height: 560px;
+    padding: 10px;
+    gap: 8px;
+    border-radius: 20px;
   }
 
   .fish-chooser--after-send .fish-chooser-grid {
-    gap: 4px;
-    padding: 2px;
+    gap: 8px;
+    padding: 3px;
   }
 
   .fish-chooser--after-send .fish-card {
-    padding: 4px;
-    border-radius: 10px;
+    padding: 6px;
+    border-radius: 14px;
   }
 }

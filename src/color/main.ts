@@ -170,6 +170,7 @@ async function initColorPage(
       initialTemplateId,
       initialSvgString: svgString,
       allTemplateIds: theme.templates,
+      templateNames: theme.names,
       restoredDrafts: tankDrafts.drafts,
       isLocked: () => sendFlow?.isLocked() ?? false,
       onBeforeSwitch: async () => {

@@ -1,7 +1,9 @@
 import { bobMotion, type BobMotionState } from "./bob";
+import { crawlMotion, type CrawlMotionState } from "./crawl";
 import { jetMotion, type JetMotionState } from "./jet";
 import { paddleMotion, type PaddleMotionState } from "./paddle";
 import { pulseMotion, type PulseMotionState } from "./pulse";
+import { swayMotion, type SwayMotionState } from "./sway";
 import { swimMotion, type SwimMotionState } from "./swim";
 import {
   isMotionKind,
@@ -21,7 +23,9 @@ export type AnyMotionState =
   | JetMotionState
   | PaddleMotionState
   | BobMotionState
-  | WalkMotionState;
+  | WalkMotionState
+  | CrawlMotionState
+  | SwayMotionState;
 
 export const MOTION_MODULES = {
   swim: swimMotion,
@@ -30,6 +34,8 @@ export const MOTION_MODULES = {
   paddle: paddleMotion,
   bob: bobMotion,
   walk: walkMotion,
+  crawl: crawlMotion,
+  sway: swayMotion,
 } as const;
 
 export type MotionModuleFor<K extends MotionKind> = (typeof MOTION_MODULES)[K];
@@ -108,6 +114,10 @@ export function createMotionState(
       return bobMotion.create(params, random);
     case "walk":
       return walkMotion.create(params, random);
+    case "crawl":
+      return crawlMotion.create(params, random);
+    case "sway":
+      return swayMotion.create(params, random);
   }
 }
 
@@ -130,22 +140,29 @@ export function stepMotionState(
       return bobMotion.step(state, dt, area, options);
     case "walk":
       return walkMotion.step(state, dt, area, options);
+    case "crawl":
+      return crawlMotion.step(state, dt, area, options);
+    case "sway":
+      return swayMotion.step(state, dt, area, options);
   }
 }
 
 export {
   bobMotion,
+  crawlMotion,
   isMotionKind,
   jetMotion,
   KNOWN_MOTIONS,
   paddleMotion,
   pulseMotion,
+  swayMotion,
   swimMotion,
   walkMotion,
 };
 
 export type {
   BobMotionState,
+  CrawlMotionState,
   JetMotionState,
   MotionArea,
   MotionCreateParams,
@@ -155,6 +172,7 @@ export type {
   MotionStepOptions,
   PaddleMotionState,
   PulseMotionState,
+  SwayMotionState,
   SwimMotionState,
   WalkMotionState,
 };

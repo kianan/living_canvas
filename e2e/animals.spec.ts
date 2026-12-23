@@ -205,7 +205,26 @@ async function readJoinUrl(displayPage: Page): Promise<string> {
   return joinUrl;
 }
 
-test("AC2: chooser shows nine cards in a 3x3 grid >= 96x96 px, fully visible and non-overlapping at all five P3-01 sizes", async ({
+const CHOOSER_CARD_LABELS: readonly string[] = [
+  "Fish 1",
+  "Fish 2",
+  "Fish 3",
+  "Fish 4",
+  "Fish 5",
+  "Fish 6",
+  "Fish 7",
+  "Fish 8",
+  "Fish 9",
+  "Clownfish",
+  "Boxfish",
+  "Bumphead parrotfish",
+  "Giant cuttlefish",
+  "Leaf sheep",
+  "Sea bunny",
+  "Garden eels",
+];
+
+test("AC2: chooser shows sixteen cards in a 4x4 grid (>= 96x96 px on iPad, >= 72x72 px on phone), fully visible and non-overlapping at all five P3-01 sizes", async ({
   page,
 }) => {
   await page.goto(`/color/?s=${CHOOSER_SESSION_ID}&test=1`);
@@ -267,9 +286,9 @@ test("AC2: chooser shows nine cards in a 3x3 grid >= 96x96 px, fully visible and
       `${viewport.name}: grid vertical overflow`,
     ).toBeLessThanOrEqual(0);
 
+    const minCardSize = viewport.name === "phone portrait" ? 72 : 96;
     const cardBoxes: Box[] = [];
-    for (let i = 1; i <= 9; i += 1) {
-      const label = `Fish ${i}`;
+    for (const label of CHOOSER_CARD_LABELS) {
       const card = dialog.getByRole("button", { name: label });
       await expect(card).toBeVisible();
       const box = await card.boundingBox();
@@ -279,12 +298,12 @@ test("AC2: chooser shows nine cards in a 3x3 grid >= 96x96 px, fully visible and
       }
       expect(
         box.width,
-        `${viewport.name}: ${label} width >= 96`,
-      ).toBeGreaterThanOrEqual(96);
+        `${viewport.name}: ${label} width >= ${minCardSize}`,
+      ).toBeGreaterThanOrEqual(minCardSize);
       expect(
         box.height,
-        `${viewport.name}: ${label} height >= 96`,
-      ).toBeGreaterThanOrEqual(96);
+        `${viewport.name}: ${label} height >= ${minCardSize}`,
+      ).toBeGreaterThanOrEqual(minCardSize);
       expect(box.x, `${viewport.name}: ${label} left`).toBeGreaterThanOrEqual(
         0,
       );
@@ -307,26 +326,32 @@ test("AC2: chooser shows nine cards in a 3x3 grid >= 96x96 px, fully visible and
       });
     }
 
-    expect(cardBoxes).toHaveLength(9);
+    expect(cardBoxes).toHaveLength(16);
 
-    // Verify 3x3 layout: 3 rows of 3 aligned columns.
-    for (let row = 0; row < 3; row += 1) {
-      const r0 = cardBoxes[row * 3];
-      const r1 = cardBoxes[row * 3 + 1];
-      const r2 = cardBoxes[row * 3 + 2];
-      expect(Math.abs(r1.y - r0.y)).toBeLessThanOrEqual(2);
-      expect(Math.abs(r2.y - r0.y)).toBeLessThanOrEqual(2);
-      expect(r0.x).toBeLessThan(r1.x);
-      expect(r1.x).toBeLessThan(r2.x);
+    // Verify 4x4 layout: 4 rows of 4 aligned columns.
+    for (let row = 0; row < 4; row += 1) {
+      const c0 = cardBoxes[row * 4];
+      const c1 = cardBoxes[row * 4 + 1];
+      const c2 = cardBoxes[row * 4 + 2];
+      const c3 = cardBoxes[row * 4 + 3];
+      expect(Math.abs(c1.y - c0.y)).toBeLessThanOrEqual(2);
+      expect(Math.abs(c2.y - c0.y)).toBeLessThanOrEqual(2);
+      expect(Math.abs(c3.y - c0.y)).toBeLessThanOrEqual(2);
+      expect(c0.x).toBeLessThan(c1.x);
+      expect(c1.x).toBeLessThan(c2.x);
+      expect(c2.x).toBeLessThan(c3.x);
     }
-    for (let col = 0; col < 3; col += 1) {
-      const c0 = cardBoxes[col];
-      const c1 = cardBoxes[3 + col];
-      const c2 = cardBoxes[6 + col];
-      expect(Math.abs(c1.x - c0.x)).toBeLessThanOrEqual(2);
-      expect(Math.abs(c2.x - c0.x)).toBeLessThanOrEqual(2);
-      expect(c0.y).toBeLessThan(c1.y);
-      expect(c1.y).toBeLessThan(c2.y);
+    for (let col = 0; col < 4; col += 1) {
+      const r0 = cardBoxes[col];
+      const r1 = cardBoxes[4 + col];
+      const r2 = cardBoxes[8 + col];
+      const r3 = cardBoxes[12 + col];
+      expect(Math.abs(r1.x - r0.x)).toBeLessThanOrEqual(2);
+      expect(Math.abs(r2.x - r0.x)).toBeLessThanOrEqual(2);
+      expect(Math.abs(r3.x - r0.x)).toBeLessThanOrEqual(2);
+      expect(r0.y).toBeLessThan(r1.y);
+      expect(r1.y).toBeLessThan(r2.y);
+      expect(r2.y).toBeLessThan(r3.y);
     }
 
     const closeBox = await dialog
@@ -501,7 +526,7 @@ test("AC3: each new animal can be filled, sent, and arrives on the display with 
   expect(colorErrors).toEqual([]);
 });
 
-test("AC4: coloring page is usable immediately while the other eight templates load in the background", async ({
+test("AC4: coloring page is usable immediately while the other fifteen templates load in the background", async ({
   page,
 }) => {
   let releaseOthers!: () => void;
@@ -522,7 +547,7 @@ test("AC4: coloring page is usable immediately while the other eight templates l
 
     await page.goto(`/color/?s=${LAZY_SESSION_ID}&test=1`);
 
-    // First template is ready and paintable while the remaining eight are still in flight.
+    // First template is ready and paintable while the remaining fifteen are still in flight.
     await expect(page.getByTestId("canvas")).toBeVisible();
     const changeFishButton = page.getByRole("button", { name: "Change fish" });
     await expect(changeFishButton).toBeVisible();
@@ -535,9 +560,10 @@ test("AC4: coloring page is usable immediately while the other eight templates l
     ]);
     await expect(page.getByTestId("send")).toBeEnabled();
 
-    await expect.poll(() => pendingUrls.length).toBe(8);
+    await expect.poll(() => pendingUrls.length).toBe(15);
 
-    // Once background templates finish loading, all nine cards appear in the chooser.
+    // Once background templates finish loading, all sixteen cards appear in the chooser
+    // (the first nine keep "Fish 1".."Fish 9" and the new seven use their animal names).
     releaseOthers();
     await expect(changeFishButton).toBeEnabled();
     await changeFishButton.click();

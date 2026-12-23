@@ -61,8 +61,12 @@ const DESKTOP_ENV: TankEnvironment = {
 
 const FIFTEEN_DEGREES_RAD = (15 * Math.PI) / 180;
 
+const ROAMING_MOTIONS: readonly MotionKind[] = KNOWN_MOTIONS.filter(
+  (kind) => kind !== "sway",
+);
+
 describe("motions — AC1: 2-minute invariants for every kind", () => {
-  for (const kind of KNOWN_MOTIONS) {
+  for (const kind of ROAMING_MOTIONS) {
     it(`${kind}: stays in area, respects max speed, and never stops for good over 2 minutes`, () => {
       const mod = getMotionModule(kind);
       const random = makeSeededRandom(1000 + KNOWN_MOTIONS.indexOf(kind) * 97);
@@ -499,6 +503,8 @@ describe("motions — AC3: defaults, unknown fallback, facing/swimAxis, and tank
       "paddle",
       "bob",
       "walk",
+      "crawl",
+      "sway",
     ];
     const dt = 1 / 30;
     const totalSteps = 60 * 30;
