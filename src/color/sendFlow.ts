@@ -1,3 +1,4 @@
+import { cleanName } from "../shared/animalName";
 import { getTransport } from "../shared/transport";
 import type { ColoringCanvas } from "./canvas/ColoringCanvas";
 import { createBubbleIcon, createSendIcon } from "./icons";
@@ -15,6 +16,7 @@ type SendState = "idle" | "sending" | "sent";
 export interface CurrentFishInfo {
   readonly templateId: string;
   readonly drawingId: string;
+  readonly name?: string;
 }
 
 export interface SendFlowOptions {
@@ -110,7 +112,7 @@ export function createSendFlow({
     }
   };
 
-  const showSentOverlay = (exportedPng: Blob): void => {
+  const showSentOverlay = (exportedPng: Blob, sentName?: string): void => {
     cleanupGoodbye?.();
     cleanupGoodbye = null;
     activeSentOverlay?.remove();
@@ -145,6 +147,13 @@ export function createSendFlow({
     fishImg.draggable = false;
 
     fishTrack.append(fishImg);
+    if (sentName !== undefined) {
+      const nameEl = document.createElement("p");
+      nameEl.className = "goodbye-name";
+      nameEl.dataset.testid = "goodbye-name";
+      nameEl.textContent = sentName;
+      fishTrack.append(nameEl);
+    }
     goodbyeStage.append(bubbles, fishTrack);
 
     const card = document.createElement("div");
@@ -214,6 +223,7 @@ export function createSendFlow({
 
     const info = getFishInfo();
     const { templateId, drawingId } = info;
+    const cleanedName = cleanName(info.name);
     sendState = "sending";
     clearError();
     updateControls();
@@ -231,6 +241,7 @@ export function createSendFlow({
       await transport.submit(sessionId, png, {
         id: drawingId,
         templateId,
+        ...(cleanedName !== undefined ? { name: cleanedName } : {}),
       });
     } catch {
       sendState = "idle";
@@ -248,7 +259,7 @@ export function createSendFlow({
     lastSentTemplateId = templateId;
     sendState = "sent";
     updateControls();
-    showSentOverlay(png);
+    showSentOverlay(png, cleanedName);
   };
 
   sendButton.addEventListener("click", () => {

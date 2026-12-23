@@ -105,6 +105,17 @@ body {
   gap: 10px;
 }
 
+.canvas-rail {
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
 .change-fish-btn {
   flex: 0 0 auto;
   align-self: flex-start;
@@ -129,6 +140,279 @@ body {
   flex: none;
   width: 48px;
   height: 48px;
+}
+
+.name-tag-btn {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 56px;
+  min-width: 56px;
+  min-height: 60px;
+  max-height: 236px;
+  padding: 12px 4px 8px;
+  border: 2px solid #d97706;
+  border-radius: 22px 22px 12px 12px;
+  background: #fffbeb;
+  color: #92400e;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+}
+
+.name-tag-btn::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: #dbeafe;
+  border: 1.5px solid #d97706;
+  pointer-events: none;
+}
+
+.name-tag-btn.has-name {
+  background: #fef3c7;
+  border-color: #b45309;
+  color: #78350f;
+  padding-bottom: 12px;
+}
+
+.name-tag-btn:active:not(:disabled) {
+  background: #fde68a;
+  border-color: #92400e;
+}
+
+.name-tag-icon {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+}
+
+.name-tag-dots {
+  flex: 0 0 auto;
+  display: block;
+  width: 28px;
+  height: 4px;
+  border-bottom: 3px dotted currentColor;
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.name-tag-text {
+  flex: 0 0 auto;
+  display: block;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.15;
+  max-height: 186px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.name-tag-text.is-long {
+  font-size: 0.9375rem;
+}
+
+.name-tag-dots[hidden],
+.name-tag-text[hidden] {
+  display: none;
+}
+
+.name-panel-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(8px, env(safe-area-inset-top))
+    max(8px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom))
+    max(8px, env(safe-area-inset-left));
+  background: rgba(15, 23, 42, 0.45);
+  overflow: hidden;
+}
+
+.name-panel-card {
+  width: min(560px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+  overflow: hidden;
+}
+
+.name-panel-form {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.name-panel-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.name-input-wrap {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.name-panel-input {
+  width: 100%;
+  min-width: 0;
+  height: 56px;
+  padding: 0 46px 0 14px;
+  border: 2px solid #94a3b8;
+  border-radius: 14px;
+  background: #f8fafc;
+  color: #0f172a;
+  font: inherit;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: manipulation;
+}
+
+.name-panel-input:focus {
+  outline: none;
+  border-color: #0284c7;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.25);
+}
+
+.name-panel-limit {
+  position: absolute;
+  right: 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #64748b;
+  pointer-events: none;
+}
+
+.name-panel-confirm {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+.name-panel-confirm:active {
+  background: #0369a1;
+  border-color: #0369a1;
+}
+
+.name-panel-confirm .check-icon {
+  width: 28px;
+  height: 28px;
+}
+
+.name-panel-cancel {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.name-panel-cancel:active {
+  background: #e2e8f0;
+}
+
+.name-suggestions {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 2px;
+}
+
+.name-suggestions[hidden] {
+  display: none;
+}
+
+.name-suggestion-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.name-suggestion-btn {
+  flex: 1 1 0;
+  min-width: 56px;
+  min-height: 56px;
+  max-width: 100%;
+  padding: 0 12px;
+  background: #fffbeb;
+  border-color: #d97706;
+  color: #78350f;
+  font-size: 1.125rem;
+  font-weight: 700;
+  overflow: hidden;
+  justify-content: flex-start;
+}
+
+.name-suggestion-label {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name-suggestion-btn:active {
+  background: #fde68a;
+  border-color: #b45309;
+}
+
+.name-suggestion-remove {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  background: #f8fafc;
+  color: #64748b;
+}
+
+.name-suggestion-remove:active {
+  background: #fee2e2;
+  border-color: #dc2626;
+  color: #b91c1c;
+}
+
+@media (max-width: 520px) {
+  .name-suggestions {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .canvas-slot {
@@ -450,8 +734,10 @@ body {
 .goodbye-fish-track {
   position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   height: 100%;
   will-change: transform, opacity;
   animation: goodbye-swim 2.5s cubic-bezier(0.32, 0.04, 0.7, 1) forwards;
@@ -459,12 +745,28 @@ body {
 
 .goodbye-fish {
   display: block;
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 100%;
   width: min(360px, 72vw);
-  height: 100%;
   object-fit: contain;
   filter: drop-shadow(0 12px 24px rgba(15, 23, 42, 0.18));
   will-change: transform;
   animation: goodbye-wiggle 0.5s ease-in-out 5;
+}
+
+.goodbye-name {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 4px 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.14);
 }
 
 .goodbye-bubbles {
@@ -911,6 +1213,10 @@ body {
   }
 
   .canvas-area {
+    gap: 4px;
+  }
+
+  .canvas-rail {
     gap: 4px;
   }
 

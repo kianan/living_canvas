@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import { cleanName } from "../shared/animalName";
 
 export const DRAFT_DB_NAME = "living-canvas-drafts";
 export const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -15,6 +16,7 @@ export interface FishDraftRecord {
   readonly drawingId: string;
   readonly png: ArrayBuffer;
   readonly updatedAt: number;
+  readonly name?: string;
 }
 
 export interface SaveFishDraftInput {
@@ -23,6 +25,7 @@ export interface SaveFishDraftInput {
   readonly drawingId: string;
   readonly png: ArrayBuffer;
   readonly updatedAt?: number;
+  readonly name?: string;
 }
 
 export interface TankDrafts {
@@ -37,6 +40,7 @@ interface StoredDraftRow {
   drawingId: string;
   png: ArrayBuffer;
   updatedAt: number;
+  name?: string;
 }
 
 interface StoredTankRow {
@@ -97,12 +101,14 @@ function toFishDraftRecord(row: StoredDraftRow): FishDraftRecord | null {
   if (!png) {
     return null;
   }
+  const name = cleanName(row.name);
   return {
     sessionId: row.sessionId,
     templateId: row.templateId,
     drawingId: row.drawingId,
     png,
     updatedAt: row.updatedAt,
+    ...(name !== undefined ? { name } : {}),
   };
 }
 
@@ -188,6 +194,7 @@ export class DraftStore {
       if (!png) {
         return;
       }
+      const name = cleanName(input.name);
       const record: StoredDraftRow = {
         key: draftKey(input.sessionId, input.templateId),
         sessionId: input.sessionId,
@@ -195,6 +202,7 @@ export class DraftStore {
         drawingId: input.drawingId,
         png,
         updatedAt: input.updatedAt ?? this.now(),
+        ...(name !== undefined ? { name } : {}),
       };
       const db = this.openDbInstance ?? (await this.getDb());
       const tx = db.transaction(DRAFTS_STORE, "readwrite", RELAXED_TX);
@@ -332,6 +340,7 @@ export class DraftStore {
 export interface AutoSaveFishInfo {
   readonly templateId: string;
   readonly drawingId: string;
+  readonly name?: string;
 }
 
 export interface DraftLifecycleDocument {
@@ -361,6 +370,7 @@ export interface DraftAutoSaver {
   onStrokeStart(): void;
   onPaintCommit(): void;
   onStrokeEnd(): void;
+  onNameChange(): void;
   flushAsync(): Promise<void>;
   flushSync(): void;
   ensureSavedBeforeSend(): Promise<void>;
@@ -412,18 +422,19 @@ export function createDraftAutoSaver({
     }
 
     const version = changeVersion;
-    const { templateId, drawingId } = getFishInfo();
+    const { templateId, drawingId, name: rawName } = getFishInfo();
+    const name = cleanName(rawName);
     const empty = isEmpty();
 
     const saveTask = (async (): Promise<void> => {
       try {
         let persisted = false;
-        if (empty) {
+        if (empty && name === undefined) {
           await store.deleteDraft(sessionId, templateId);
           savedTemplateIds.delete(templateId);
           persisted = true;
         } else {
-          const png = await exportPaintPng();
+          const png = empty ? new ArrayBuffer(0) : await exportPaintPng();
           if (png && !isStrokeInProgress() && changeVersion === version) {
             await Promise.all([
               store.saveDraft({
@@ -431,6 +442,7 @@ export function createDraftAutoSaver({
                 templateId,
                 drawingId,
                 png,
+                ...(name !== undefined ? { name } : {}),
               }),
               store.saveActiveTemplate(sessionId, templateId),
             ]);
@@ -472,15 +484,17 @@ export function createDraftAutoSaver({
       return;
     }
     cancelTimer();
-    const { templateId, drawingId } = getFishInfo();
+    const { templateId, drawingId, name: rawName } = getFishInfo();
+    const name = cleanName(rawName);
+    const empty = isEmpty();
     try {
-      if (isEmpty()) {
+      if (empty && name === undefined) {
         dirty = false;
         savedTemplateIds.delete(templateId);
         void store.deleteDraft(sessionId, templateId);
         return;
       }
-      const png = exportPaintPngSync();
+      const png = empty ? new ArrayBuffer(0) : exportPaintPngSync();
       if (!png) {
         return;
       }
@@ -491,6 +505,7 @@ export function createDraftAutoSaver({
         templateId,
         drawingId,
         png,
+        ...(name !== undefined ? { name } : {}),
       });
       void store.saveActiveTemplate(sessionId, templateId);
     } catch {
@@ -506,7 +521,8 @@ export function createDraftAutoSaver({
     if (isEmpty()) {
       return;
     }
-    const { templateId, drawingId } = getFishInfo();
+    const { templateId, drawingId, name: rawName } = getFishInfo();
+    const name = cleanName(rawName);
     if (!dirty && savedTemplateIds.has(templateId)) {
       return;
     }
@@ -521,6 +537,7 @@ export function createDraftAutoSaver({
           templateId,
           drawingId,
           png,
+          ...(name !== undefined ? { name } : {}),
         }),
         store.saveActiveTemplate(sessionId, templateId),
       ]);
@@ -556,6 +573,16 @@ export function createDraftAutoSaver({
     onStrokeEnd: () => {
       if (dirty && timerId === null && !isStrokeInProgress() && !isLocked()) {
         armTimer();
+      }
+    },
+    onNameChange: () => {
+      if (isLocked()) {
+        return;
+      }
+      dirty = true;
+      changeVersion += 1;
+      if (!isStrokeInProgress()) {
+        void flushAsync();
       }
     },
     flushAsync,
