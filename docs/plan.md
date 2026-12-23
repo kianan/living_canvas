@@ -6,7 +6,11 @@ start, so they reflect what we learned.
 
 Legend: 🤖 agent ticket · 🧑 needs you (accounts, devices, decisions)
 
-## Phase 0 — Foundation
+Phases have names, in this order: Foundation, First Fish, Going Online, Little Hands, Living Aquarium, **Tank Keeper**, New Worlds,
+Finishing Touches. Finished tickets keep their old codes (P0 to P4 are the first five phases), because commits and branches use them.
+New tickets start with a short word for their phase, such as `tank-01`.
+
+## Foundation ✅
 Goal: an empty but fully checked project.
 
 | Ticket | Title | Depends |
@@ -16,7 +20,7 @@ Goal: an empty but fully checked project.
 | P0-03 🤖 | Shared types + theme manifest loader + placeholder aquarium theme | P0-01 |
 | P0-04 🧑🤖 | GitHub repo + CI (lint, typecheck, test, build, e2e) | P0-02 |
 
-## Phase 1 — Works end to end, offline
+## First Fish ✅
 Goal: in two browser tabs, color a fish, submit, and see it move on the display. No cloud yet.
 
 | Ticket | Title | Depends |
@@ -28,9 +32,9 @@ Goal: in two browser tabs, color a fish, submit, and see it move on the display.
 | P1-05 🤖 | Three.js display v0: scene + drawing as a moving textured plane | P1-04 |
 | P1-06 🤖 | Wire it up: Submit on /color → fish appears on /display | P1-01, P1-03, P1-05 |
 
-**Phase 1 demo:** open `/display` and `/color?s=<id>` side by side, color, submit, watch it swim.
+**First Fish demo:** open `/display` and `/color?s=<id>` side by side, color, submit, watch it swim.
 
-## Phase 2 — Cloud (Vercel + Supabase)
+## Going Online ✅
 Goal: color on the iPad, see it on the projector, from anywhere, through one permanent link.
 
 | Ticket | Title | Depends |
@@ -43,9 +47,9 @@ Goal: color on the iPad, see it on the projector, from anywhere, through one per
 | P2-05 🤖 | Live messages: the fish appears right away | P2-04 |
 | P2-06 🤖🧑 | Go live and check for real | all |
 
-**Phase 2 demo:** projector shows the QR code, iPad scans it, fish swims in within seconds.
+**Going Online demo:** projector shows the QR code, iPad scans it, fish swims in within seconds.
 
-## Phase 3 — Coloring for kids
+## Little Hands ✅ built, waiting for your test
 Goal: a four-year-old can color and send a fish without help.
 
 | Ticket | Title | Depends |
@@ -59,9 +63,9 @@ Goal: a four-year-old can color and send a fish without help.
 | P3-07 🤖 | Never lose a drawing, and a happy goodbye | P3-05 |
 | P3-08 🧑 | Let the kids try it | P3-07 |
 
-**Phase 3 demo:** hand a child the iPad, say nothing, and watch.
+**Little Hands demo:** hand a child the iPad, say nothing, and watch.
 
-## Phase 4 — A living 3D aquarium
+## Living Aquarium ✅ built, waiting for your test
 Goal: the animals look alive, and there are more of them.
 
 | Ticket | Title | Depends |
@@ -77,12 +81,26 @@ Goal: the animals look alive, and there are more of them.
 
 Decided: no hand-made 3D models. Each animal would need its own model and another way of coloring.
 
-**Phase 4 demo:** lights off, projector on, everyone sends an animal.
+**Living Aquarium demo:** lights off, projector on, everyone sends an animal.
 
-## Phase 5 — Themes  *(outline)*
+## Tank Keeper
+Goal: every animal has a name, and the tank looks after itself all evening.
+
+| Ticket | Title | Depends |
+|---|---|---|
+| tank-01 🤖 | Clickable link, settings menu, aquarium name | Living Aquarium |
+| tank-02 🤖 | Older animals make room: idle time, full tank, clear all | tank-01 |
+| tank-03 🤖 | Names travel with the drawing | tank-02 |
+| tank-04 🤖 | Give your animal a name | tank-03 |
+| tank-05 🤖 | Name tags in the aquarium | tank-03 |
+| tank-06 🧑 | Try it with the kids | all |
+
+**Tank Keeper demo:** name a turtle, watch it swim with its name, and find a fresh tank an hour later.
+
+## New Worlds  *(outline)*
 Theme registry, theme switch on the display, admin hotkeys, a second theme (sky / birds).
 
-## Phase 6 — Polish  *(outline)*
+## Finishing Touches  *(outline)*
 Add-to-Home-Screen app mode, admin panel, gallery download, art direction pass.
 
 ## Workflow per ticket
