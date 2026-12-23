@@ -101,7 +101,7 @@ describe("CloudTransport", () => {
   });
 
   describe("submit", () => {
-    it("POSTs PNG bytes to /api/drawings with generated id, does not send name, and returns validated drawing", async () => {
+    it("POSTs PNG bytes to /api/drawings with generated id, sends cleaned name as n, and returns validated drawing", async () => {
       const sessionId = newId();
       const pngBytes = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2];
       const png = makePngBlob(pngBytes);
@@ -114,8 +114,9 @@ describe("CloudTransport", () => {
         capturedInit = init;
         const parsed = new URL(capturedUrl, "https://example.test");
         const id = parsed.searchParams.get("id") ?? "";
+        const n = parsed.searchParams.get("n") ?? undefined;
         return jsonResponse(
-          makeDrawing(sessionId, { id, templateId: "fish-basic" }),
+          makeDrawing(sessionId, { id, templateId: "fish-basic", name: n }),
           201,
         );
       });
@@ -131,12 +132,14 @@ describe("CloudTransport", () => {
       expect(parsedUrl.pathname).toBe("/api/drawings");
       expect(parsedUrl.searchParams.get("s")).toBe(sessionId);
       expect(parsedUrl.searchParams.get("t")).toBe("fish-basic");
+      expect(parsedUrl.searchParams.get("n")).toBe("Nemo");
       expect(parsedUrl.searchParams.has("name")).toBe(false);
 
       const generatedId = parsedUrl.searchParams.get("id") ?? "";
       expect(isValidSessionId(generatedId)).toBe(true);
       expect(result.id).toBe(generatedId);
       expect(result.sessionId).toBe(sessionId);
+      expect(result.name).toBe("Nemo");
 
       expect(capturedInit?.method).toBe("POST");
       const headers = new Headers(capturedInit?.headers);
@@ -146,6 +149,56 @@ describe("CloudTransport", () => {
       const bodyBlob = capturedInit?.body as Blob;
       const sentBytes = new Uint8Array(await bodyBlob.arrayBuffer());
       expect(Array.from(sentBytes)).toEqual(pngBytes);
+    });
+
+    it("cleans meta.name before sending n and omits n when empty after cleaning", async () => {
+      const sessionId = newId();
+      const capturedUrls: string[] = [];
+
+      const fakeFetch = vi.fn<FetchLike>(async (input) => {
+        capturedUrls.push(input);
+        const parsed = new URL(input, "https://example.test");
+        const id = parsed.searchParams.get("id") ?? "";
+        const n = parsed.searchParams.get("n") ?? undefined;
+        return jsonResponse(
+          makeDrawing(sessionId, { id, templateId: "fish-basic", name: n }),
+          201,
+        );
+      });
+
+      const transport = new CloudTransport({ fetch: fakeFetch });
+
+      const named = await transport.submit(sessionId, makePngBlob(), {
+        templateId: "fish-basic",
+        name: "  Zoe\u0308   🐢 \u202E ",
+      });
+      expect(named.name).toBe("Zoë 🐢");
+
+      await transport.submit(sessionId, makePngBlob(), {
+        templateId: "fish-basic",
+      });
+      await transport.submit(sessionId, makePngBlob(), {
+        templateId: "fish-basic",
+        name: "   \t\n  ",
+      });
+      await transport.submit(sessionId, makePngBlob(), {
+        templateId: "fish-basic",
+        name: "\u200B\u202E\u0000",
+      });
+
+      expect(capturedUrls).toHaveLength(4);
+      expect(
+        new URL(capturedUrls[0], "https://example.test").searchParams.get("n"),
+      ).toBe("Zoë 🐢");
+      expect(
+        new URL(capturedUrls[1], "https://example.test").searchParams.has("n"),
+      ).toBe(false);
+      expect(
+        new URL(capturedUrls[2], "https://example.test").searchParams.has("n"),
+      ).toBe(false);
+      expect(
+        new URL(capturedUrls[3], "https://example.test").searchParams.has("n"),
+      ).toBe(false);
     });
 
     it("uses meta.id when provided", async () => {

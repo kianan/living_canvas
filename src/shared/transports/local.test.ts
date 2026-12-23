@@ -75,6 +75,34 @@ describe("LocalTransport", () => {
     expect(listedB).toEqual([]);
   });
 
+  it("cleans submitted names with cleanName and omits empty names", async () => {
+    const sessionId = newId();
+    const cleaned = await transport.submit(sessionId, makePngBlob([1, 2]), {
+      templateId: "fish-basic",
+      name: "  Zoe\u0308   🐢 \u202E ",
+    });
+    expect(cleaned.name).toBe("Zoë 🐢");
+
+    const trimmedLong = await transport.submit(sessionId, makePngBlob([3, 4]), {
+      templateId: "fish-basic",
+      name: "abcdefghijklmnopqrstuvwxyzABCD",
+    });
+    expect(trimmedLong.name).toBe("abcdefghijkl");
+
+    const blank = await transport.submit(sessionId, makePngBlob([5, 6]), {
+      templateId: "fish-basic",
+      name: "   \t\u200B\u202E  ",
+    });
+    expect(blank.name).toBeUndefined();
+
+    const listed = await transport.list(sessionId);
+    expect(listed.map((d) => d.name)).toEqual([
+      "Zoë 🐢",
+      "abcdefghijkl",
+      undefined,
+    ]);
+  });
+
   it("encodes and decodes large PNG payloads without overflowing the stack", async () => {
     const sessionId = newId();
     const largeBytes = new Uint8Array(100_000);

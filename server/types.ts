@@ -4,6 +4,7 @@ export interface StoredDrawing {
   templateId: string;
   imageUrl: string;
   createdAt: string;
+  name?: string;
 }
 
 export interface DrawingStore {
@@ -12,6 +13,7 @@ export interface DrawingStore {
     sessionId: string;
     templateId: string;
     png: Uint8Array;
+    name?: string;
   }): Promise<"created" | "exists">;
   list(sessionId: string, limit: number): Promise<StoredDrawing[]>; // the newest `limit`, returned oldest first
   count(sessionId: string): Promise<number>; // may stop counting at 101

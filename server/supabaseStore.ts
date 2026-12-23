@@ -1,3 +1,4 @@
+import { cleanName } from "../src/shared/animalName.js";
 import { isValidSessionId } from "../src/shared/session.js";
 import { THEME_NAME_PATTERN } from "../src/shared/types.js";
 import type { DrawingStore, StoredDrawing } from "./types.js";
@@ -5,10 +6,14 @@ import type { DrawingStore, StoredDrawing } from "./types.js";
 export const TANKS_BUCKET = "tanks";
 export const SIGNED_URL_TTL_SECONDS = 24 * 60 * 60;
 const COUNT_LIMIT = 101;
+const ID_LOOKUP_LIMIT = 10;
 const REMOVE_PAGE_SIZE = 100;
 const DELETE_BATCH_SIZE = 100;
 const MAX_TEMPLATE_ID_LENGTH = 40;
 const PNG_EXTENSION = ".png";
+const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
+const SAFE_STORAGE_PATH_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const utf8FatalDecoder = new TextDecoder("utf-8", { fatal: true });
 
 export interface StorageErrorLike {
   message: string;
@@ -50,6 +55,7 @@ export interface SupabaseStorageBucket {
         column?: "created_at";
         order?: "asc" | "desc";
       };
+      search?: string;
     },
   ): Promise<{
     data: ReadonlyArray<StorageListItem> | null;
@@ -75,6 +81,35 @@ export interface SupabaseStorageClient {
 interface ParsedDrawingFileName {
   id: string;
   templateId: string;
+  name?: string;
+}
+
+export function encodeDrawingName(name: string): string {
+  return Buffer.from(name, "utf8").toString("base64url");
+}
+
+export function decodeDrawingName(encoded: string): string | undefined {
+  if (
+    encoded.length === 0 ||
+    encoded.length % 4 === 1 ||
+    !BASE64URL_PATTERN.test(encoded)
+  ) {
+    return undefined;
+  }
+
+  const bytes = Buffer.from(encoded, "base64url");
+  if (bytes.length === 0 || bytes.toString("base64url") !== encoded) {
+    return undefined;
+  }
+
+  let decoded: string;
+  try {
+    decoded = utf8FatalDecoder.decode(bytes);
+  } catch {
+    return undefined;
+  }
+
+  return cleanName(decoded);
 }
 
 function parseDrawingFileName(name: string): ParsedDrawingFileName | null {
@@ -84,11 +119,11 @@ function parseDrawingFileName(name: string): ParsedDrawingFileName | null {
 
   const base = name.slice(0, -PNG_EXTENSION.length);
   const parts = base.split(".");
-  if (parts.length !== 2) {
+  if (parts.length !== 2 && parts.length !== 3) {
     return null;
   }
 
-  const [id, templateId] = parts;
+  const [id, templateId, encodedName] = parts;
   if (!isValidSessionId(id)) {
     return null;
   }
@@ -101,7 +136,14 @@ function parseDrawingFileName(name: string): ParsedDrawingFileName | null {
     return null;
   }
 
-  return { id, templateId };
+  if (encodedName === undefined) {
+    return { id, templateId };
+  }
+
+  const decodedName = decodeDrawingName(encodedName);
+  return decodedName !== undefined
+    ? { id, templateId, name: decodedName }
+    : { id, templateId };
 }
 
 function isAlreadyExistsError(error: StorageErrorLike): boolean {
@@ -145,16 +187,48 @@ export class SupabaseStore implements DrawingStore {
     sessionId: string;
     templateId: string;
     png: Uint8Array;
+    name?: string;
   }): Promise<"created" | "exists"> {
     const folder = d.sessionId.toLowerCase();
-    const path = `${folder}/${d.id}.${d.templateId}${PNG_EXTENSION}`;
+    const bucket = this.storage.from(TANKS_BUCKET);
+    const idPrefix = `${d.id}.`;
 
-    const { error } = await this.storage
-      .from(TANKS_BUCKET)
-      .upload(path, d.png, {
-        contentType: "image/png",
-        upsert: false,
-      });
+    const { data: existingFiles, error: lookupError } = await bucket.list(
+      folder,
+      {
+        limit: ID_LOOKUP_LIMIT,
+        search: idPrefix,
+      },
+    );
+
+    if (lookupError !== null) {
+      throw toThrownError(lookupError, "Storage lookup failed");
+    }
+
+    if (
+      existingFiles !== null &&
+      existingFiles.some((item) =>
+        item.name.toLowerCase().startsWith(idPrefix.toLowerCase()),
+      )
+    ) {
+      return "exists";
+    }
+
+    const cleanedName = cleanName(d.name);
+    const fileName =
+      cleanedName !== undefined
+        ? `${d.id}.${d.templateId}.${encodeDrawingName(cleanedName)}${PNG_EXTENSION}`
+        : `${d.id}.${d.templateId}${PNG_EXTENSION}`;
+    const path = `${folder}/${fileName}`;
+
+    if (!SAFE_STORAGE_PATH_PATTERN.test(path)) {
+      throw new Error("Invalid drawing storage path");
+    }
+
+    const { error } = await bucket.upload(path, d.png, {
+      contentType: "image/png",
+      upsert: false,
+    });
 
     if (error !== null) {
       if (isAlreadyExistsError(error)) {
@@ -189,6 +263,7 @@ export class SupabaseStore implements DrawingStore {
     const candidates: Array<{
       id: string;
       templateId: string;
+      name?: string;
       path: string;
       createdAt: string;
     }> = [];
@@ -201,6 +276,7 @@ export class SupabaseStore implements DrawingStore {
       candidates.push({
         id: parsed.id,
         templateId: parsed.templateId,
+        ...(parsed.name !== undefined ? { name: parsed.name } : {}),
         path: `${folder}/${item.name}`,
         createdAt: typeof item.created_at === "string" ? item.created_at : "",
       });
@@ -251,6 +327,7 @@ export class SupabaseStore implements DrawingStore {
         templateId: item.templateId,
         imageUrl,
         createdAt: item.createdAt,
+        ...(item.name !== undefined ? { name: item.name } : {}),
       });
     }
 

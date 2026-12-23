@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import { cleanName } from "../animalName";
 import { newId } from "../id";
 import { isValidSessionId } from "../session";
 import type { DrawingMeta, DrawingTransport } from "../transport";
@@ -71,7 +72,10 @@ function recordToDrawing(record: StoredDrawing): Drawing {
   };
 
   if (record.name !== undefined) {
-    drawing.name = record.name;
+    const cleaned = cleanName(record.name);
+    if (cleaned !== undefined) {
+      drawing.name = cleaned;
+    }
   }
 
   return drawing;
@@ -160,13 +164,14 @@ export class LocalTransport implements DrawingTransport {
       return recordToDrawing(existing);
     }
 
+    const cleanedName = cleanName(meta.name);
     const record: StoredDrawing = {
       id,
       sessionId,
       templateId: meta.templateId,
       png: pngBuffer,
       createdAt: new Date().toISOString(),
-      ...(meta.name !== undefined ? { name: meta.name } : {}),
+      ...(cleanedName !== undefined ? { name: cleanedName } : {}),
     };
 
     await tx.store.add(record);

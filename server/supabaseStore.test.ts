@@ -26,10 +26,12 @@ interface ListCall {
   path?: string;
   options?: {
     limit?: number;
+    offset?: number;
     sortBy?: {
       column?: "created_at";
       order?: "asc" | "desc";
     };
+    search?: string;
   };
 }
 
@@ -323,7 +325,7 @@ describe("SupabaseStore", () => {
               { name: "not-a-uuid.fish.png", created_at: "2026-12-22T12:04:10Z" },
               { name: `${validUuid}.png`, created_at: "2026-12-22T12:04:05Z" },
               {
-                name: `${validUuid}.fish.extra.png`,
+                name: `${validUuid}.fish.extra.more.png`,
                 created_at: "2026-12-22T12:04:00Z",
               },
               {
