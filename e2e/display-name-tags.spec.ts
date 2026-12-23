@@ -798,6 +798,8 @@ test("AC5: L, viewport resize, and lost & restored WebGL context keep the names 
 
     ext.loseContext();
     await lostPromise;
+    // The browser only allows restoring after the "lost" event has been fully handled.
+    await new Promise((resolve) => setTimeout(resolve, 50));
     ext.restoreContext();
     await restoredPromise;
     return !gl.isContextLost();

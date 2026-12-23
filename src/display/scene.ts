@@ -2150,22 +2150,25 @@ export class DisplayScene {
     for (let i = 0; i < regular.length; i += 1) {
       const baseOrder = i * 2;
       regular[i].mesh.renderOrder = baseOrder;
-      if (regular[i].tagMesh) {
-        regular[i].tagMesh.renderOrder = baseOrder + 1;
+      const tagMesh = regular[i].tagMesh;
+      if (tagMesh) {
+        tagMesh.renderOrder = baseOrder + 1;
       }
     }
     for (let i = 0; i < arriving.length; i += 1) {
       const baseOrder = ARRIVING_RENDER_ORDER + i * 2;
       arriving[i].mesh.renderOrder = baseOrder;
-      if (arriving[i].tagMesh) {
-        arriving[i].tagMesh.renderOrder = baseOrder + 1;
+      const tagMesh = arriving[i].tagMesh;
+      if (tagMesh) {
+        tagMesh.renderOrder = baseOrder + 1;
       }
     }
     for (let i = 0; i < showing.length; i += 1) {
       const baseOrder = SHOWING_RENDER_ORDER + i * 2;
       showing[i].mesh.renderOrder = baseOrder;
-      if (showing[i].tagMesh) {
-        showing[i].tagMesh.renderOrder = baseOrder + 1;
+      const tagMesh = showing[i].tagMesh;
+      if (tagMesh) {
+        tagMesh.renderOrder = baseOrder + 1;
       }
     }
   }

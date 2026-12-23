@@ -334,15 +334,15 @@ describe("nameTag placement", () => {
       id: "near",
       name: "Front",
       x: 0,
-      y: 0.5,
+      y: 1.12, // both tags end up at about the same height
       z: 1.0,
     });
     const farFish = makeInput({
       id: "far",
       name: "Back",
       x: 0,
-      y: 0.5,
-      z: -1.5,
+      y: 1.12, // both tags end up at about the same height
+      z: 0.2,
     });
 
     let state = createNameTagState();
