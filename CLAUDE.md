@@ -45,6 +45,9 @@ Display /display ◀── "look now" ── Realtime;  then, on load and on a t
 - Each SVG has an `#outline` group and a `#silhouette` path.
 - Sidecar JSON: facing direction, swim axis, base size, bend amount.
 
+- **Names:** optional, up to 12 characters, cleaned by `cleanName` on both sides. No database: the name is part of the
+  file name, `<uuid>.<template>.<name as base64url>.png`. A tank keeps 100 drawings; the server deletes its oldest to fit a new one.
+
 ## Trade-offs accepted
 - Needs internet. Drawings sit in Supabase up to 48 h. Free Supabase projects may pause
   after ~a week of no use.
@@ -55,4 +58,4 @@ Display /display ◀── "look now" ── Realtime;  then, on load and on a t
   Claude writes tickets and reviews; the user merges. Rules for agents: `AGENTS.md`.
 
 ## Open questions
-- Child's name on the fish? Ages (tap-to-fill vs brush)? How many iPads at once?
+- Ages (tap-to-fill vs brush)? How many iPads at once?
