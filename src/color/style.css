@@ -64,6 +64,38 @@ body {
   font-weight: 500;
 }
 
+/* The animal's name, in the middle of the header; the page title moves to the left. */
+.color-header:has(.species-title) {
+  position: relative;
+  justify-content: flex-start;
+}
+
+.color-header .species-title {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+  margin: 0;
+  font-size: 1.3rem;
+  line-height: 1.1;
+  font-weight: 800;
+  color: #075985;
+  white-space: nowrap;
+}
+
+/* No room for both on a phone: the title stays for screen readers only. */
+@media (max-width: 640px) {
+  .color-header:has(.species-title) h1,
+  .color-header:has(.species-title) [data-testid="theme-title"] {
+    opacity: 0;
+  }
+
+  .color-header .species-title {
+    bottom: 2px;
+    font-size: 1.1rem;
+  }
+}
+
 .status-message {
   margin: auto;
   padding: 20px 24px;

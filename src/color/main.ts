@@ -73,6 +73,14 @@ function showStatus(app: HTMLElement, testId: string, text: string): void {
   if (!el.parentElement) app.append(el);
 }
 
+function createSpeciesTitle(themeTitle: HTMLElement): HTMLElement {
+  const el = document.createElement("p");
+  el.className = "species-title";
+  el.dataset.testid = "species-title";
+  themeTitle.after(el);
+  return el;
+}
+
 async function initColorPage(
   app: HTMLElement,
   themeTitle: HTMLElement,
@@ -94,6 +102,12 @@ async function initColorPage(
     showStatus(app, "template-error", TEMPLATE_ERROR_TEXT);
     return;
   }
+
+  const speciesTitle = createSpeciesTitle(themeTitle);
+  const syncSpecies = (templateId: string): void => {
+    speciesTitle.textContent =
+      theme.species?.[templateId] ?? theme.names?.[templateId] ?? "";
+  };
 
   try {
     const draftStore = new DraftStore();
@@ -178,11 +192,14 @@ async function initColorPage(
         await autoSaver?.flushAsync();
       },
       onAfterSwitch: (nextTemplateId) => {
+        syncSpecies(nextTemplateId);
         nameTag?.syncName(fishChooser.getCurrentName());
         autoSaver?.onTemplateChanged(nextTemplateId);
         syncUi();
       },
     });
+
+    syncSpecies(fishChooser.getCurrentTemplateId());
 
     const nameSuggestions = createNameSuggestionsStore();
     nameTag = createNameTag({

@@ -34,6 +34,17 @@
     "mola-mola",
     "tuna"
   ],
+  "species": {
+    "fish-basic": "Fish",
+    "fish-puffer": "Pufferfish",
+    "fish-angel": "Angelfish",
+    "fish-shark": "Shark",
+    "turtle": "Sea turtle",
+    "jellyfish": "Jellyfish",
+    "octopus": "Octopus",
+    "seahorse": "Seahorse",
+    "crab": "Crab"
+  },
   "names": {
     "clownfish": "Clownfish",
     "boxfish": "Boxfish",

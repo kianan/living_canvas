@@ -30,6 +30,8 @@ export const themeManifestSchema = z.object({
   motion: z.string().min(1),
   templates: z.array(idSchema).min(1),
   names: z.record(idSchema, z.string().min(1)).optional(),
+  /** Shown while coloring, for templates whose chooser card is only called "Fish N". */
+  species: z.record(idSchema, z.string().min(1)).optional(),
   look: displayLookSchema.optional(),
   scenery: z.array(z.string()).optional(),
 });
