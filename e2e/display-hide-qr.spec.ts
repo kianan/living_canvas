@@ -726,6 +726,10 @@ test("AC6: nothing in the menu is cut off or scrolled, and nothing overlaps at 1
         }
       }
     }
+
+    await page.evaluate(() => {
+      window.localStorage.clear();
+    });
   }
 });
 
