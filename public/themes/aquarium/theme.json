@@ -16,7 +16,23 @@
     "jellyfish",
     "octopus",
     "seahorse",
-    "crab"
+    "crab",
+    "clownfish",
+    "boxfish",
+    "parrotfish",
+    "cuttlefish",
+    "leaf-sheep",
+    "sea-bunny",
+    "garden-eels"
   ],
+  "names": {
+    "clownfish": "Clownfish",
+    "boxfish": "Boxfish",
+    "parrotfish": "Bumphead parrotfish",
+    "cuttlefish": "Giant cuttlefish",
+    "leaf-sheep": "Leaf sheep",
+    "sea-bunny": "Sea bunny",
+    "garden-eels": "Garden eels"
+  },
   "scenery": ["rays", "floor", "seaweed", "bubbles"]
 }

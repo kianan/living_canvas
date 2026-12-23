@@ -235,8 +235,10 @@ for (const templateId of THEME.templates) {
       expect(audit.regionCount).toBeLessThanOrEqual(14);
       const smallRegions = audit.regionAreas.filter((area) => area < 2500);
       const largeRegions = audit.regionAreas.filter((area) => area >= 2500);
-      // Only the eye's inside and/or mouth may be smaller than 2500 px.
-      expect(smallRegions.length).toBeLessThanOrEqual(2);
+      // Only the eye's inside and/or mouth may be smaller than 2500 px
+      // (garden-eels has three eels, so up to 6 small areas are allowed).
+      const maxSmallRegions = templateId === "garden-eels" ? 6 : 2;
+      expect(smallRegions.length).toBeLessThanOrEqual(maxSmallRegions);
       expect(largeRegions.length).toBeGreaterThanOrEqual(5);
     }
 

@@ -216,7 +216,7 @@ async function readJoinUrl(displayPage: Page): Promise<string> {
   return joinUrl;
 }
 
-test("AC1: chooser shows nine cards, choosing third changes silhouette, and sending stores its template id", async ({
+test("AC1: chooser shows sixteen cards, choosing third changes silhouette, and sending stores its template id", async ({
   page,
 }) => {
   await page.goto(`/color/?s=${AC1_SESSION_ID}&test=1`);
@@ -244,6 +244,7 @@ test("AC1: chooser shows nine cards, choosing third changes silhouette, and send
   for (let i = 1; i <= 9; i += 1) {
     await expect(dialog.getByRole("button", { name: `Fish ${i}` })).toBeVisible();
   }
+  await expect(dialog.locator("button.fish-card")).toHaveCount(16);
   await expect(fish1).toHaveAttribute("aria-pressed", "true");
   await expect(fish3).toHaveAttribute("aria-pressed", "false");
 
@@ -521,7 +522,7 @@ test("AC4: failed send, change fish, change back, retry keeps drawing id and add
   expect(colorErrors).toEqual([]);
 });
 
-test("AC5: one template answering 404 warns and leaves eight working cards; only one template hides the button", async ({
+test("AC5: one template answering 404 warns and leaves fifteen working cards; only one template hides the button", async ({
   context,
 }) => {
   const page = await context.newPage();
@@ -551,6 +552,7 @@ test("AC5: one template answering 404 warns and leaves eight working cards; only
 
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
+    await expect(dialog.locator("button.fish-card")).toHaveCount(15);
     await expect(dialog.getByRole("button", { name: /^Fish \d+$/ })).toHaveCount(
       8,
     );
@@ -586,7 +588,7 @@ test("AC5: one template answering 404 warns and leaves eight working cards; only
   const singleErrors = collectPageErrors(singlePage);
   try {
     await singlePage.route(
-      /\/themes\/aquarium\/templates\/(?:fish-(?:puffer|angel|shark)|turtle|jellyfish|octopus|seahorse|crab)\.svg$/,
+      /\/themes\/aquarium\/templates\/(?!fish-basic\.svg$)[^/]+\.svg$/,
       (route) =>
         route.fulfill({
           status: 404,
@@ -699,10 +701,10 @@ test("AC6: modal dialog blocks background, Escape closes and returns focus, and 
     ).toBeLessThanOrEqual(0);
 
     const dialogButtons = dialog.getByRole("button");
-    await expect(dialogButtons).toHaveCount(10); // Close + 9 fish cards
+    await expect(dialogButtons).toHaveCount(17); // Close + 16 fish cards
 
     const boxes: Box[] = [];
-    for (let i = 0; i < 10; i += 1) {
+    for (let i = 0; i < 17; i += 1) {
       const btn = dialogButtons.nth(i);
       const box = await btn.boundingBox();
       const label = (await btn.getAttribute("aria-label")) ?? `btn-${i}`;

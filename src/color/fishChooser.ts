@@ -45,10 +45,35 @@ export interface FishChooserOptions {
   readonly initialTemplateId: string;
   readonly initialSvgString: string;
   readonly allTemplateIds: readonly string[];
+  readonly templateNames?: Readonly<Record<string, string>>;
   readonly restoredDrafts?: readonly RestoredFishDraft[];
   readonly isLocked: () => boolean;
   readonly onBeforeSwitch?: () => Promise<void> | void;
   readonly onAfterSwitch?: (templateId: string) => void;
+}
+
+/**
+ * Computes the square grid dimension (`cols × cols`) for the chooser:
+ * 3 × 3 up to 9 cards, 4 × 4 up to 16, 5 × 5 up to 25, and so on.
+ */
+export function chooserGridSize(cardCount: number): number {
+  if (!Number.isFinite(cardCount) || cardCount <= 0) {
+    return 1;
+  }
+  return Math.max(3, Math.ceil(Math.sqrt(cardCount)));
+}
+
+/**
+ * Resolves the accessible name of a chooser card from optional theme `names`,
+ * falling back to `"Fish N"` (1-based) when no custom name is configured.
+ */
+export function resolveTemplateCardName(
+  templateId: string,
+  index: number,
+  templateNames?: Readonly<Record<string, string>>,
+): string {
+  const custom = templateNames?.[templateId]?.trim();
+  return custom && custom.length > 0 ? custom : `Fish ${index + 1}`;
 }
 
 export interface FishChooserController {
@@ -118,6 +143,7 @@ export function createFishChooser({
   initialTemplateId,
   initialSvgString,
   allTemplateIds,
+  templateNames,
   restoredDrafts = [],
   isLocked,
   onBeforeSwitch,
@@ -311,6 +337,10 @@ export function createFishChooser({
 
     const grid = document.createElement("div");
     grid.className = "fish-chooser-grid";
+    grid.style.setProperty(
+      "--chooser-cols",
+      String(chooserGridSize(templates.length)),
+    );
 
     const focusables: HTMLButtonElement[] = [closeButton];
     let currentCardButton: HTMLButtonElement | null = null;
@@ -324,7 +354,10 @@ export function createFishChooser({
       card.type = "button";
       card.className = "fish-card";
       card.dataset.templateId = template.id;
-      card.setAttribute("aria-label", `Fish ${i + 1}`);
+      card.setAttribute(
+        "aria-label",
+        resolveTemplateCardName(template.id, i, templateNames),
+      );
       card.setAttribute("aria-pressed", isCurrent ? "true" : "false");
 
       const media = document.createElement("span");

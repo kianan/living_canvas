@@ -7,6 +7,8 @@ export const KNOWN_MOTIONS = [
   "paddle",
   "bob",
   "walk",
+  "crawl",
+  "sway",
 ] as const;
 
 export type MotionKind = (typeof KNOWN_MOTIONS)[number];
@@ -42,6 +44,8 @@ export interface MotionBodyWave {
   readonly phase: number;
   /** Multiplier applied to the template's `bend` (`0` = still, `1` = normal). */
   readonly amplitude: number;
+  /** When true (on vertical `swimAxis: "y"`), anchors the wave at the bottom (`s = 0`) so the top sways (`s = 1`). */
+  readonly anchorBottom?: boolean;
 }
 
 /** Visual pose evaluated from a motion state and drawn by the 3D scene. */
@@ -59,6 +63,8 @@ export interface MotionPose {
   readonly heading: SwimHeading;
   /** Body-wave phase and amplitude multiplier along `swimAxis`. */
   readonly bodyWave: MotionBodyWave;
+  /** When true, vertical squash keeps the animal's bottom edge fixed on the sand instead of scaling around its center. */
+  readonly anchorBottom?: boolean;
 }
 
 export interface MotionStateBase {

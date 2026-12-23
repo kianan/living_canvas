@@ -106,7 +106,7 @@ const manifest = themeManifestSchema.parse(
 );
 
 describe("aquarium templates validation", () => {
-  it("lists the four fish followed by turtle, jellyfish, octopus, seahorse, and crab", () => {
+  it("lists all sixteen templates in order", () => {
     expect(manifest.templates[0]).toBe("fish-basic");
     expect(manifest.templates).toEqual([
       "fish-basic",
@@ -118,6 +118,13 @@ describe("aquarium templates validation", () => {
       "octopus",
       "seahorse",
       "crab",
+      "clownfish",
+      "boxfish",
+      "parrotfish",
+      "cuttlefish",
+      "leaf-sheep",
+      "sea-bunny",
+      "garden-eels",
     ]);
   });
 

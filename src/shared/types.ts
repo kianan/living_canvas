@@ -29,6 +29,7 @@ export const themeManifestSchema = z.object({
   maxOnScreen: z.number().int().positive(),
   motion: z.string().min(1),
   templates: z.array(idSchema).min(1),
+  names: z.record(idSchema, z.string().min(1)).optional(),
   look: displayLookSchema.optional(),
   scenery: z.array(z.string()).optional(),
 });

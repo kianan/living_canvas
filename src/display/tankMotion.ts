@@ -478,9 +478,12 @@ export function createTankAnimal(
     width,
     height,
     depthHomeZ: chosen.pose.z,
-    depthAmp: isFloor
-      ? randomBetween(depthSpan * 0.06, depthSpan * 0.14, random)
-      : randomBetween(depthSpan * 0.14, depthSpan * 0.28, random),
+    depthAmp:
+      motionKind === "sway"
+        ? 0
+        : isFloor
+          ? randomBetween(depthSpan * 0.06, depthSpan * 0.14, random)
+          : randomBetween(depthSpan * 0.14, depthSpan * 0.28, random),
     depthFreq: randomBetween(0.16, 0.34, random),
     depthPhase: randomBetween(0, TWO_PI, random),
     steerTurnCooldown: randomBetween(0.2, 1.5, random),
@@ -772,16 +775,17 @@ function stepTankSubstep(
       continue;
     }
 
-    // Non-swim motion kinds: pulse, jet, paddle, bob, walk.
+    // Non-swim motion kinds: pulse, jet, paddle, bob, walk, crawl, sway.
     const isFrozen = a.swimmer.speed <= 0;
+    const isStationarySway = a.motionKind === "sway";
     const nextDepthPhase =
-      reduced || isFrozen
+      reduced || isFrozen || isStationarySway
         ? a.depthPhase
         : wrapTwoPi(a.depthPhase + a.depthFreq * subDt);
     let nextDepthHomeZ = a.depthHomeZ;
     let nextZ = a.pose.z;
 
-    if (!reduced && !isFrozen) {
+    if (!reduced && !isFrozen && !isStationarySway) {
       const targetZ = clamp(
         nextDepthHomeZ + Math.sin(nextDepthPhase) * a.depthAmp,
         env.minDepthZ,
@@ -795,7 +799,7 @@ function stepTankSubstep(
     let spreadX = 0;
     let preferHeading: SwimHeading | undefined;
 
-    if (count >= 3) {
+    if (count >= 3 && !isStationarySway) {
       const myShare = shares[myThird];
       const crowdDir: SwimHeading = leastCenterU >= u ? 1 : -1;
       const overcrowd = Math.max(0, myShare - 0.36);
@@ -818,37 +822,45 @@ function stepTankSubstep(
     }
 
     let avoidQr = false;
-    if (!isFrozen && paddedQr && nextZ >= QR_STEER_FRONT_Z) {
-      const boxNow = projectAnimalScreenBox(
-        env,
-        a.pose.x,
-        a.pose.y,
-        nextZ,
-        a.width,
-        a.height,
-      );
-      const inQrNow = rectsOverlap(boxNow, paddedQr);
+    if (!isFrozen && paddedQr) {
+      const checkQrAtThisDepth = isStationarySway || nextZ >= QR_STEER_FRONT_Z;
+      if (checkQrAtThisDepth) {
+        const boxNow = projectAnimalScreenBox(
+          env,
+          a.pose.x,
+          a.pose.y,
+          nextZ,
+          a.width,
+          a.height,
+        );
+        const inQrNow = rectsOverlap(boxNow, paddedQr);
 
-      const lookAheadX = a.pose.x + a.pose.heading * 1.2;
-      const boxAhead = projectAnimalScreenBox(
-        env,
-        lookAheadX,
-        a.pose.y,
-        nextZ,
-        a.width,
-        a.height,
-      );
-      const approachingQr =
-        !inQrNow && a.pose.heading === 1 && rectsOverlap(boxAhead, paddedQr);
+        const lookAheadX = a.pose.x + a.pose.heading * 1.2;
+        const boxAhead = projectAnimalScreenBox(
+          env,
+          lookAheadX,
+          a.pose.y,
+          nextZ,
+          a.width,
+          a.height,
+        );
+        const approachingQr =
+          !isStationarySway &&
+          !inQrNow &&
+          a.pose.heading === 1 &&
+          rectsOverlap(boxAhead, paddedQr);
 
-      if (inQrNow) {
-        avoidQr = true;
-        const retreatRate = reduced ? 2.8 : 4.6;
-        nextZ -= retreatRate * subDt;
-        nextDepthHomeZ = Math.min(nextDepthHomeZ, QR_STEER_FRONT_Z - 1.0);
-        preferHeading = -1;
-      } else if (approachingQr && !reduced) {
-        nextZ -= 2.4 * subDt;
+        if (inQrNow) {
+          avoidQr = true;
+          if (nextZ >= QR_STEER_FRONT_Z) {
+            const retreatRate = reduced ? 2.8 : 4.6;
+            nextZ -= retreatRate * subDt;
+            nextDepthHomeZ = Math.min(nextDepthHomeZ, QR_STEER_FRONT_Z - 1.0);
+          }
+          preferHeading = -1;
+        } else if (approachingQr && !reduced) {
+          nextZ -= 2.4 * subDt;
+        }
       }
     }
 
