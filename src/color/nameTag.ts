@@ -19,6 +19,9 @@ export interface NameTagController {
   close(): void;
 }
 
+/** Longer names get smaller letters, so that they still fit on the tag. */
+const LARGE_LETTERS_MAX_CHARS = 6;
+
 let cachedSegmenter: Intl.Segmenter | null = null;
 
 function countVisibleChars(value: string): number {
@@ -82,6 +85,10 @@ export function createNameTag({
     if (cleaned !== undefined) {
       button.classList.add("has-name");
       nameTextEl.textContent = cleaned;
+      nameTextEl.classList.toggle(
+        "is-long",
+        countVisibleChars(cleaned) > LARGE_LETTERS_MAX_CHARS,
+      );
       nameTextEl.hidden = false;
       dotsEl.hidden = true;
     } else {
