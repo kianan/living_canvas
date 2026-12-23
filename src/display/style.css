@@ -189,7 +189,7 @@ body {
   right: 16px;
   z-index: 20;
   width: min(340px, calc(100vw - 32px));
-  max-height: calc(100vh - 360px);
+  max-height: calc(100vh - 376px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;

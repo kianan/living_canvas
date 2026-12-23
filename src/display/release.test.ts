@@ -300,6 +300,7 @@ describe("release rules", () => {
     });
     state = res.state;
     expect(res.releaseId).toBe("fish-b");
+    expect(state.animals).toEqual([]);
   });
 
   it("clamps future createdAt to nowMs for refreshed animals and uses screen clock for live arrivals", () => {
