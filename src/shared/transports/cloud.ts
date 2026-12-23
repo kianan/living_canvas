@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cleanName } from "../animalName";
 import { newId } from "../id";
 import { isValidSessionId } from "../session";
 import type { DrawingMeta, DrawingTransport } from "../transport";
@@ -337,6 +338,10 @@ export class CloudTransport implements DrawingTransport {
       id,
       t: meta.templateId,
     });
+    const cleanedName = cleanName(meta.name);
+    if (cleanedName !== undefined) {
+      params.set("n", cleanedName);
+    }
     const url = `${this.apiPath}?${params.toString()}`;
 
     const controller = new AbortController();

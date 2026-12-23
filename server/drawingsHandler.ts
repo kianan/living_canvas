@@ -1,3 +1,4 @@
+import { cleanName } from "../src/shared/animalName.js";
 import { isValidSessionId } from "../src/shared/session.js";
 import { THEME_NAME_PATTERN, type Drawing } from "../src/shared/types.js";
 import { inspectPng } from "./png.js";
@@ -46,6 +47,7 @@ function toDrawing(stored: StoredDrawing): Drawing {
     templateId: stored.templateId,
     imageUrl: stored.imageUrl,
     createdAt: stored.createdAt,
+    ...(stored.name !== undefined ? { name: stored.name } : {}),
   };
 }
 
@@ -198,6 +200,8 @@ export function createDrawingsHandler({
         return errorResponse(400, "invalid_template");
       }
 
+      const name = cleanName(url.searchParams.get("n"));
+
       if (!isPngContentType(request.headers.get("content-type"))) {
         return errorResponse(415, "unsupported_media_type");
       }
@@ -245,6 +249,7 @@ export function createDrawingsHandler({
           sessionId,
           templateId,
           png: body.bytes,
+          ...(name !== undefined ? { name } : {}),
         });
 
         const drawings = await store.list(sessionId, MAX_DRAWINGS_PER_TANK);
@@ -258,6 +263,7 @@ export function createDrawingsHandler({
                 templateId,
                 imageUrl: toPngDataUrl(body.bytes),
                 createdAt: new Date().toISOString(),
+                ...(name !== undefined ? { name } : {}),
               };
 
         if (outcome === "created") {

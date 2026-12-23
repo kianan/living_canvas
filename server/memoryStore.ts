@@ -1,3 +1,4 @@
+import { cleanName } from "../src/shared/animalName.js";
 import type { DrawingStore, StoredDrawing } from "./types.js";
 
 function toPngDataUrl(bytes: Uint8Array): string {
@@ -17,6 +18,7 @@ export class MemoryStore implements DrawingStore {
     sessionId: string;
     templateId: string;
     png: Uint8Array;
+    name?: string;
   }): Promise<"created" | "exists"> {
     let entries = this.sessions.get(d.sessionId);
     if (entries === undefined) {
@@ -28,12 +30,14 @@ export class MemoryStore implements DrawingStore {
       return "exists";
     }
 
+    const name = cleanName(d.name);
     entries.push({
       id: d.id,
       sessionId: d.sessionId,
       templateId: d.templateId,
       imageUrl: toPngDataUrl(d.png),
       createdAt: new Date().toISOString(),
+      ...(name !== undefined ? { name } : {}),
     });
 
     return "created";

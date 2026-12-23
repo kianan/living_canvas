@@ -26,10 +26,12 @@ interface ListCall {
   path?: string;
   options?: {
     limit?: number;
+    offset?: number;
     sortBy?: {
       column?: "created_at";
       order?: "asc" | "desc";
     };
+    search?: string;
   };
 }
 
