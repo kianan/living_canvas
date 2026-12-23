@@ -368,7 +368,7 @@ test("AC2: named animal tag stays below it while arriving, swimming, and turning
   expect(sawArrivalOrShow).toBe(true);
 
   // Now verify swimming & turning with a named fish placed near the right boundary heading right.
-  await page.evaluate(
+  const startHeading = await page.evaluate(
     async ({ turningFish, cjkFish }) => {
       const display = window.__lc?.display;
       if (!display) {
@@ -384,6 +384,10 @@ test("AC2: named animal tag stays below it while arriving, swimming, and turning
         bobAmplitude: 0.15,
         arrival: "instant",
       });
+      // Read at once: on a busy computer the fish may have turned before the first poll.
+      const heading = display
+        .positions()
+        .find((p) => p.id === "turner-1")?.heading;
       await display.addDrawing(cjkFish, {
         x: -2.2,
         y: 0.6,
@@ -393,6 +397,7 @@ test("AC2: named animal tag stays below it while arriving, swimming, and turning
         bobAmplitude: 0,
         arrival: "instant",
       });
+      return heading;
     },
     {
       turningFish: makeDrawing("turner-1", fishUrl, { name: "Sunny" }),
@@ -413,7 +418,7 @@ test("AC2: named animal tag stays below it while arriving, swimming, and turning
   }
 
   // Poll until the right-swimming fish hits the right edge and turns to swim left.
-  let sawRight = false;
+  let sawRight = startHeading === 1;
   let sawLeft = false;
   await expect
     .poll(
