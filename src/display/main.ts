@@ -20,6 +20,7 @@ import {
 import {
   createAnimalsStaySettingsStore,
   createDisplaySettingsStore,
+  createShowQrSettingsStore,
   getAnimalsStayDurationMs,
   resolveAquariumHeading,
 } from "./settings";
@@ -77,6 +78,7 @@ function getSafeLocalStorage(): SessionStorage {
 
 const storage = getSafeLocalStorage();
 const settingsStore = createDisplaySettingsStore(storage);
+const showQrSettingsStore = createShowQrSettingsStore(storage);
 const staySettingsStore = createAnimalsStaySettingsStore(storage);
 const releasedStore = createReleasedStore({ storage });
 
@@ -120,6 +122,7 @@ async function initTheme(target: HTMLElement): Promise<void> {
 void initTheme(themeTitle);
 
 function getOrCreateQrElements(): {
+  qrCard: HTMLElement;
   qrLink: HTMLAnchorElement;
   qrImage: HTMLImageElement;
   joinUrlEl: HTMLAnchorElement;
@@ -186,7 +189,7 @@ function getOrCreateQrElements(): {
     joinUrlEl.tabIndex = 0;
   }
 
-  return { qrLink, qrImage, joinUrlEl };
+  return { qrCard, qrLink, qrImage, joinUrlEl };
 }
 
 export type SessionChangeListener = (sessionId: string) => void;
@@ -216,16 +219,53 @@ const unsubscribeStaySettings = staySettingsStore.onChange((next) => {
   activeScene?.setStayDurationMs(getAnimalsStayDurationMs(next.animalsStay));
 });
 
+const { qrCard, qrLink, qrImage, joinUrlEl } = getOrCreateQrElements();
+
+const applyQrVisibility = (
+  showQr: boolean,
+  options?: { readonly immediate?: boolean },
+): void => {
+  if (showQr) {
+    qrCard.classList.remove("is-hidden");
+    qrCard.inert = false;
+    qrCard.removeAttribute("aria-hidden");
+    qrLink.removeAttribute("tabindex");
+    joinUrlEl.tabIndex = 0;
+    document.documentElement.classList.remove("qr-hidden");
+  } else {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && qrCard.contains(active)) {
+      active.blur();
+    }
+    qrCard.classList.add("is-hidden");
+    qrCard.inert = true;
+    qrCard.setAttribute("aria-hidden", "true");
+    qrLink.tabIndex = -1;
+    joinUrlEl.tabIndex = -1;
+    if (options?.immediate) {
+      // Commit the hidden state while html.qr-hidden suppresses transitions so reload never flashes.
+      void qrCard.offsetWidth;
+      document.documentElement.classList.remove("qr-hidden");
+    }
+  }
+};
+
+applyQrVisibility(showQrSettingsStore.get().showQr, { immediate: true });
+const unsubscribeShowQrSettings = showQrSettingsStore.onChange((next) => {
+  applyQrVisibility(next.showQr);
+  activeScene?.invalidateQrRect();
+});
+
 const settingsMenu = createDisplaySettingsMenu({
   container: document.body,
   settings: settingsStore,
+  showQrSettings: showQrSettingsStore,
   staySettings: staySettingsStore,
   onClearAllAnimals: () => {
     tankSync.clearCurrentTank();
   },
 });
 
-const { qrLink, qrImage, joinUrlEl } = getOrCreateQrElements();
 let qrRenderToken = 0;
 
 async function applySession(
@@ -291,6 +331,8 @@ const handleKeyDown = (event: KeyboardEvent): void => {
   } else if (key === "s") {
     event.preventDefault();
     settingsMenu.toggle();
+  } else if (key === "q") {
+    showQrSettingsStore.update({ showQr: !showQrSettingsStore.get().showQr });
   }
 };
 
@@ -302,6 +344,7 @@ const handlePageHide = (): void => {
   window.removeEventListener("keydown", handleKeyDown);
   window.removeEventListener("pagehide", handlePageHide);
   unsubscribeSettings();
+  unsubscribeShowQrSettings();
   unsubscribeStaySettings();
   settingsMenu.dispose();
   pointerHider.dispose();

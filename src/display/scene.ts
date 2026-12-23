@@ -250,6 +250,7 @@ interface FishEntry {
   stageVisible: boolean;
   stageOpacity: number;
   phase: StagePhase;
+  showTarget: ShowPlacement | null;
   joinFrom: StagePoseSnapshot | null;
   leaveStart: StagePoseSnapshot | null;
   leaveTargetX: number;
@@ -1076,6 +1077,7 @@ export class DisplayScene {
       stageVisible: true,
       stageOpacity: 1,
       phase: stageItem.phase,
+      showTarget: null,
       joinFrom: null,
       leaveStart: null,
       leaveTargetX: 0,
@@ -1086,7 +1088,7 @@ export class DisplayScene {
       stageItem.phase === "arriving" || stageItem.phase === "showing"
         ? this.getQrRect()
         : null;
-    this.applyActiveStagePose(entry, stageItem, qrRect);
+    this.applyActiveStagePose(entry, stageItem, qrRect, 0);
 
     this.scene.add(mesh);
     if (tagMesh) {
@@ -1220,6 +1222,17 @@ export class DisplayScene {
     this.stayDurationMs = durationMs;
     if (!this.disposed) {
       this.stepTimedReleases();
+    }
+  }
+
+  invalidateQrRect(): void {
+    this.qrRectDirty = true;
+    this.qrRectAgeSeconds = 0;
+    if (!this.disposed) {
+      this.updateNameTags(0);
+      if (!this.contextLost) {
+        this.renderer.render(this.scene, this.camera);
+      }
     }
   }
 
@@ -1513,28 +1526,67 @@ export class DisplayScene {
   }
 
   private getQrRect(): ScreenRect | null {
-    if (!this.qrRectDirty && this.cachedQrRect !== null) {
+    if (!this.qrRectDirty) {
       return this.cachedQrRect;
     }
-    const el = document.querySelector<HTMLElement>(".qr-card");
-    if (!el) {
+    this.qrRectDirty = false;
+    this.qrRectAgeSeconds = 0;
+
+    if (document.documentElement.classList.contains("qr-hidden")) {
       this.cachedQrRect = null;
       return null;
     }
+
+    const el = document.querySelector<HTMLElement>(".qr-card");
+    if (
+      !el ||
+      el.hidden ||
+      el.inert ||
+      el.classList.contains("is-hidden") ||
+      el.getAttribute("aria-hidden") === "true"
+    ) {
+      this.cachedQrRect = null;
+      return null;
+    }
+
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) {
       this.cachedQrRect = null;
       return null;
     }
+
     this.cachedQrRect = {
       left: rect.left,
       top: rect.top,
       right: rect.right,
       bottom: rect.bottom,
     };
-    this.qrRectDirty = false;
-    this.qrRectAgeSeconds = 0;
     return this.cachedQrRect;
+  }
+
+  private easeShowPlacement(
+    current: Readonly<ShowPlacement>,
+    target: Readonly<ShowPlacement>,
+    dt: number,
+  ): ShowPlacement {
+    if (dt <= 0) {
+      return target;
+    }
+    const factor = 1 - Math.exp(-dt / 0.14);
+    const blend = (a: number, b: number): number => {
+      const next = a + (b - a) * factor;
+      return Math.abs(next - b) < 1e-4 ? b : next;
+    };
+    return {
+      x: blend(current.x, target.x),
+      y: blend(current.y, target.y),
+      z: blend(current.z, target.z),
+      surfaceY: blend(current.surfaceY, target.surfaceY),
+      screenX: blend(current.screenX, target.screenX),
+      screenY: blend(current.screenY, target.screenY),
+      screenWidth: blend(current.screenWidth, target.screenWidth),
+      screenHeight: blend(current.screenHeight, target.screenHeight),
+    };
   }
 
   private computeEntryShowPlacement(
@@ -1574,6 +1626,7 @@ export class DisplayScene {
     entry: FishEntry,
     item: Readonly<StageItem>,
     qrRect: Readonly<ScreenRect> | null,
+    dt: number,
   ): void {
     const motionPose = entry.tankAnimal.pose;
     const swimRotY = poseRotationY(motionPose, entry.facing);
@@ -1586,18 +1639,27 @@ export class DisplayScene {
     };
 
     const needsShow = item.phase === "arriving" || item.phase === "showing";
-    const showTarget: ShowPlacement = needsShow
-      ? this.computeEntryShowPlacement(entry, qrRect)
-      : {
-          x: 0,
-          y: 0,
-          z: SHOW_PREFERRED_Z,
-          surfaceY: 4,
-          screenX: 0,
-          screenY: 0,
-          screenWidth: 0,
-          screenHeight: 0,
-        };
+    let showTarget: ShowPlacement;
+    if (needsShow) {
+      const desiredShowTarget = this.computeEntryShowPlacement(entry, qrRect);
+      showTarget =
+        entry.showTarget === null || dt <= 0
+          ? desiredShowTarget
+          : this.easeShowPlacement(entry.showTarget, desiredShowTarget, dt);
+      entry.showTarget = showTarget;
+    } else {
+      entry.showTarget = null;
+      showTarget = {
+        x: 0,
+        y: 0,
+        z: SHOW_PREFERRED_Z,
+        surfaceY: 4,
+        screenX: 0,
+        screenY: 0,
+        screenWidth: 0,
+        screenHeight: 0,
+      };
+    }
 
     const isFloorAnimal = getMotionModule(entry.motionKind).staysOnFloor;
     const pose = evaluateStagePose({
@@ -2659,7 +2721,7 @@ export class DisplayScene {
           entry.waveUniforms.uBend.value = this.reducedMotion ? 0 : entry.bend;
         }
 
-        this.applyActiveStagePose(entry, item, qrRect);
+        this.applyActiveStagePose(entry, item, qrRect, dt);
       }
 
       if (swimmingEntries.length > 0 && !this.reducedMotion) {

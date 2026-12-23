@@ -4,6 +4,7 @@ import {
   type AnimalsStayChoice,
   type AnimalsStaySettingsStore,
   type DisplaySettingsStore,
+  type ShowQrSettingsStore,
 } from "./settings";
 import {
   createGearVisibilityState,
@@ -28,6 +29,7 @@ export const CLEAR_BUTTON_CONFIRM_LABEL = "Tap again to clear";
 export interface DisplaySettingsMenuOptions {
   readonly container: HTMLElement;
   readonly settings: DisplaySettingsStore;
+  readonly showQrSettings?: ShowQrSettingsStore;
   readonly staySettings?: AnimalsStaySettingsStore;
   readonly onClearAllAnimals?: () => void;
   readonly revealDurationMs?: number;
@@ -111,7 +113,8 @@ function getFocusableElements(root: HTMLElement): HTMLElement[] {
 export function createDisplaySettingsMenu(
   options: DisplaySettingsMenuOptions,
 ): DisplaySettingsMenu {
-  const { container, settings, staySettings, onClearAllAnimals } = options;
+  const { container, settings, showQrSettings, staySettings, onClearAllAnimals } =
+    options;
   const revealDurationMs = options.revealDurationMs ?? SETTINGS_REVEAL_MS;
   const clearConfirmDurationMs =
     options.clearConfirmDurationMs ?? CLEAR_CONFIRM_MS;
@@ -184,6 +187,52 @@ export function createDisplaySettingsMenu(
 
   nameField.append(nameLabel, nameInput);
 
+  const showQrField = document.createElement("div");
+  showQrField.className = "settings-field settings-switch-field";
+
+  let localShowQr = showQrSettings ? showQrSettings.get().showQr : true;
+
+  const showQrSwitch = document.createElement("button");
+  showQrSwitch.type = "button";
+  showQrSwitch.className = "settings-switch";
+  showQrSwitch.dataset.testid = "show-qr";
+  showQrSwitch.setAttribute("role", "switch");
+  showQrSwitch.setAttribute("aria-checked", localShowQr ? "true" : "false");
+
+  const showQrLabel = document.createElement("span");
+  showQrLabel.className = "settings-switch-label";
+  showQrLabel.textContent = "Show QR code";
+
+  const showQrTrack = document.createElement("span");
+  showQrTrack.className = "settings-switch-track";
+  showQrTrack.setAttribute("aria-hidden", "true");
+
+  const showQrThumb = document.createElement("span");
+  showQrThumb.className = "settings-switch-thumb";
+  showQrTrack.append(showQrThumb);
+
+  showQrSwitch.append(showQrLabel, showQrTrack);
+  showQrField.append(showQrSwitch);
+
+  const syncShowQrSwitch = (checked: boolean): void => {
+    localShowQr = checked;
+    showQrSwitch.setAttribute("aria-checked", checked ? "true" : "false");
+  };
+
+  const handleShowQrClick = (): void => {
+    if (disposed) {
+      return;
+    }
+    const nextValue = !(showQrSettings
+      ? showQrSettings.get().showQr
+      : localShowQr);
+    if (showQrSettings) {
+      showQrSettings.update({ showQr: nextValue });
+    } else {
+      syncShowQrSwitch(nextValue);
+    }
+  };
+
   const stayField = document.createElement("div");
   stayField.className = "settings-field";
 
@@ -250,7 +299,7 @@ export function createDisplaySettingsMenu(
   clearButton.textContent = CLEAR_BUTTON_LABEL;
   actionsSection.append(clearButton);
 
-  menu.append(header, nameField, stayField, actionsSection);
+  menu.append(header, nameField, showQrField, stayField, actionsSection);
   container.append(gearButton, menu);
 
   const resetClearConfirm = (): void => {
@@ -361,12 +410,15 @@ export function createDisplaySettingsMenu(
     menu.hidden = true;
     gearButton.setAttribute("aria-expanded", "false");
 
-    if (
-      targetToRestore &&
+    const canRestoreFocus =
+      targetToRestore !== null &&
       targetToRestore.isConnected &&
       targetToRestore !== document.body &&
-      targetToRestore !== document.documentElement
-    ) {
+      targetToRestore !== document.documentElement &&
+      targetToRestore.tabIndex >= 0 &&
+      targetToRestore.closest('[inert], [aria-hidden="true"]') === null;
+
+    if (canRestoreFocus) {
       targetToRestore.focus();
     } else if (
       document.activeElement instanceof HTMLElement &&
@@ -517,6 +569,10 @@ export function createDisplaySettingsMenu(
     }
   });
 
+  const unsubscribeShowQrSettings = showQrSettings?.onChange((next) => {
+    syncShowQrSwitch(next.showQr);
+  });
+
   const unsubscribeStaySettings = staySettings?.onChange((next) => {
     syncStaySelection(next.animalsStay);
   });
@@ -524,6 +580,7 @@ export function createDisplaySettingsMenu(
   gearButton.addEventListener("click", handleGearClick);
   closeButton.addEventListener("click", handleCloseClick);
   nameInput.addEventListener("input", handleNameInput);
+  showQrSwitch.addEventListener("click", handleShowQrClick);
   clearButton.addEventListener("click", handleClearClick);
   menu.addEventListener("keydown", handleMenuKeyDown);
   window.addEventListener("mousemove", handleMouseActivity, { passive: true });
@@ -551,10 +608,12 @@ export function createDisplaySettingsMenu(
       clearHideTimer();
       resetClearConfirm();
       unsubscribeSettings();
+      unsubscribeShowQrSettings?.();
       unsubscribeStaySettings?.();
       gearButton.removeEventListener("click", handleGearClick);
       closeButton.removeEventListener("click", handleCloseClick);
       nameInput.removeEventListener("input", handleNameInput);
+      showQrSwitch.removeEventListener("click", handleShowQrClick);
       clearButton.removeEventListener("click", handleClearClick);
       for (const { button, handler } of stayButtonHandlers) {
         button.removeEventListener("click", handler);

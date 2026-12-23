@@ -5,6 +5,32 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:," />
     <title>Aquarium — Living Canvas</title>
+    <style>
+      html.qr-hidden .qr-card {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: none;
+      }
+    </style>
+    <script>
+      try {
+        const raw = window.localStorage.getItem("lc.showQr");
+        if (raw !== null) {
+          const parsed = JSON.parse(raw);
+          if (
+            parsed &&
+            typeof parsed === "object" &&
+            !Array.isArray(parsed) &&
+            parsed.showQr === false
+          ) {
+            document.documentElement.classList.add("qr-hidden");
+          }
+        }
+      } catch {
+        // Ignore when localStorage is blocked or stored JSON is malformed.
+      }
+    </script>
   </head>
   <body>
     <main id="app">

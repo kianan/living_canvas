@@ -91,8 +91,27 @@ body {
   border-radius: 16px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
   max-width: 220px;
+  opacity: 1;
+  visibility: visible;
   pointer-events: auto;
   z-index: 10;
+  transition:
+    opacity 300ms ease,
+    visibility 0s linear 0s;
+}
+
+.qr-card.is-hidden,
+html.qr-hidden .qr-card {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 300ms ease,
+    visibility 0s linear 300ms;
+}
+
+html.qr-hidden .qr-card {
+  transition: none;
 }
 
 .qr-link {
@@ -209,7 +228,7 @@ body {
 }
 
 /* Laptop-height screens: beside the QR card instead of above it, so everything fits without scrolling. */
-@media (max-height: 860px) and (min-width: 900px) {
+@media (max-height: 920px) and (min-width: 900px) {
   .settings-menu {
     right: 236px;
     max-height: calc(100vh - 92px);
@@ -291,6 +310,80 @@ body {
   outline: 3px solid #7dd3fc;
   outline-offset: 2px;
   border-color: #7dd3fc;
+}
+
+.settings-switch-field {
+  gap: 0;
+}
+
+.settings-switch {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.settings-switch:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.settings-switch:focus-visible {
+  outline: 3px solid #7dd3fc;
+  outline-offset: 2px;
+}
+
+.settings-switch-label {
+  font-size: 1rem;
+  line-height: 1.3;
+  font-weight: 600;
+  color: #e0f2fe;
+}
+
+.settings-switch-track {
+  position: relative;
+  flex-shrink: 0;
+  width: 52px;
+  height: 30px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+.settings-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: transform 160ms ease;
+}
+
+.settings-switch[aria-checked="true"] .settings-switch-track {
+  background: #0284c7;
+  border-color: #7dd3fc;
+}
+
+.settings-switch[aria-checked="true"] .settings-switch-thumb {
+  transform: translateX(22px);
 }
 
 .settings-stay-options {
@@ -377,8 +470,13 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .qr-card,
+  .qr-card.is-hidden,
   .settings-button,
   .settings-button.is-visible,
+  .settings-switch,
+  .settings-switch-track,
+  .settings-switch-thumb,
   .settings-stay-option,
   .settings-danger-button {
     transition: none;
