@@ -1,0 +1,449 @@
+import {
+  MAX_AQUARIUM_NAME_LENGTH,
+  type DisplaySettingsStore,
+} from "./settings";
+import {
+  createGearVisibilityState,
+  isGearVisible,
+  recordGearActivity,
+  remainingGearVisibleMs,
+  setGearMenuOpen,
+  SETTINGS_REVEAL_MS,
+  type GearVisibilityState,
+} from "./settingsVisibility";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const MENU_ID = "display-settings-menu";
+const TITLE_ID = "display-settings-title";
+const NAME_INPUT_ID = "aquarium-name-input";
+
+export interface DisplaySettingsMenuOptions {
+  readonly container: HTMLElement;
+  readonly settings: DisplaySettingsStore;
+  readonly revealDurationMs?: number;
+}
+
+export interface DisplaySettingsMenu {
+  isOpen(): boolean;
+  isGearShown(): boolean;
+  open(returnFocusTo?: HTMLElement | null): void;
+  close(): void;
+  toggle(): void;
+  dispose(): void;
+}
+
+function createSvgElement<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Readonly<Record<string, string>>,
+): SVGElementTagNameMap[K] {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    el.setAttribute(key, value);
+  }
+  return el;
+}
+
+function createGearIcon(): SVGSVGElement {
+  const svg = createSvgElement("svg", {
+    width: "24",
+    height: "24",
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": "2",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "aria-hidden": "true",
+    focusable: "false",
+  });
+
+  svg.append(
+    createSvgElement("circle", { cx: "12", cy: "12", r: "3" }),
+    createSvgElement("path", {
+      d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z",
+    }),
+  );
+
+  return svg;
+}
+
+function createCloseIcon(): SVGSVGElement {
+  const svg = createSvgElement("svg", {
+    width: "22",
+    height: "22",
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": "2.4",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "aria-hidden": "true",
+    focusable: "false",
+  });
+
+  svg.append(
+    createSvgElement("line", { x1: "18", y1: "6", x2: "6", y2: "18" }),
+    createSvgElement("line", { x1: "6", y1: "6", x2: "18", y2: "18" }),
+  );
+
+  return svg;
+}
+
+function getFocusableElements(root: HTMLElement): HTMLElement[] {
+  const selector =
+    'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+  return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(
+    (el) => !el.hidden && el.tabIndex >= 0,
+  );
+}
+
+export function createDisplaySettingsMenu(
+  options: DisplaySettingsMenuOptions,
+): DisplaySettingsMenu {
+  const { container, settings } = options;
+  const revealDurationMs = options.revealDurationMs ?? SETTINGS_REVEAL_MS;
+
+  let visibilityState: GearVisibilityState = createGearVisibilityState();
+  let gearShown = false;
+  let hideTimerId: number | null = null;
+  let returnFocusTarget: HTMLElement | null = null;
+  let pointerDownInsideMenu = false;
+  let disposed = false;
+
+  const gearButton = document.createElement("button");
+  gearButton.type = "button";
+  gearButton.className = "settings-button";
+  gearButton.dataset.testid = "settings-button";
+  gearButton.setAttribute("aria-label", "Settings");
+  gearButton.setAttribute("aria-haspopup", "dialog");
+  gearButton.setAttribute("aria-expanded", "false");
+  gearButton.setAttribute("aria-controls", MENU_ID);
+  gearButton.setAttribute("aria-hidden", "true");
+  gearButton.tabIndex = -1;
+  gearButton.append(createGearIcon());
+
+  const menu = document.createElement("section");
+  menu.id = MENU_ID;
+  menu.className = "settings-menu";
+  menu.dataset.testid = "settings-menu";
+  menu.setAttribute("role", "dialog");
+  menu.setAttribute("aria-modal", "false");
+  menu.setAttribute("aria-labelledby", TITLE_ID);
+  menu.hidden = true;
+
+  const header = document.createElement("div");
+  header.className = "settings-menu-header";
+
+  const title = document.createElement("h2");
+  title.id = TITLE_ID;
+  title.className = "settings-menu-title";
+  title.textContent = "Settings";
+
+  const closeButton = document.createElement("button");
+  closeButton.type = "button";
+  closeButton.className = "settings-close-button";
+  closeButton.dataset.testid = "settings-close";
+  closeButton.setAttribute("aria-label", "Close settings");
+  closeButton.append(createCloseIcon());
+
+  header.append(title, closeButton);
+
+  const nameField = document.createElement("div");
+  nameField.className = "settings-field";
+
+  const nameLabel = document.createElement("label");
+  nameLabel.className = "settings-label";
+  nameLabel.htmlFor = NAME_INPUT_ID;
+  nameLabel.textContent = "Aquarium name";
+
+  const nameInput = document.createElement("input");
+  nameInput.id = NAME_INPUT_ID;
+  nameInput.className = "settings-input";
+  nameInput.dataset.testid = "aquarium-name-input";
+  nameInput.type = "text";
+  nameInput.maxLength = MAX_AQUARIUM_NAME_LENGTH;
+  nameInput.placeholder = "Aquarium";
+  nameInput.autocomplete = "off";
+  nameInput.spellcheck = false;
+  nameInput.value = settings.get().aquariumName;
+
+  nameField.append(nameLabel, nameInput);
+  menu.append(header, nameField);
+  container.append(gearButton, menu);
+
+  const clearHideTimer = (): void => {
+    if (hideTimerId !== null) {
+      window.clearTimeout(hideTimerId);
+      hideTimerId = null;
+    }
+  };
+
+  const syncGearVisibility = (): void => {
+    clearHideTimer();
+    if (disposed) {
+      return;
+    }
+
+    const nowMs = performance.now();
+    const shouldShow = isGearVisible(visibilityState, nowMs, revealDurationMs);
+
+    if (shouldShow !== gearShown) {
+      gearShown = shouldShow;
+      gearButton.classList.toggle("is-visible", gearShown);
+      if (gearShown) {
+        gearButton.tabIndex = 0;
+        gearButton.removeAttribute("aria-hidden");
+      } else {
+        gearButton.tabIndex = -1;
+        gearButton.setAttribute("aria-hidden", "true");
+        if (document.activeElement === gearButton) {
+          gearButton.blur();
+        }
+      }
+    }
+
+    if (gearShown && !visibilityState.menuOpen) {
+      const remaining = remainingGearVisibleMs(
+        visibilityState,
+        nowMs,
+        revealDurationMs,
+      );
+      if (remaining > 0) {
+        hideTimerId = window.setTimeout(() => {
+          hideTimerId = null;
+          syncGearVisibility();
+        }, remaining);
+      }
+    }
+  };
+
+  const revealGear = (): void => {
+    if (disposed) {
+      return;
+    }
+    visibilityState = recordGearActivity(visibilityState, performance.now());
+    syncGearVisibility();
+  };
+
+  const open = (returnFocusTo?: HTMLElement | null): void => {
+    if (disposed || visibilityState.menuOpen) {
+      return;
+    }
+
+    if (returnFocusTo !== undefined) {
+      returnFocusTarget = returnFocusTo;
+    } else {
+      returnFocusTarget =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+    }
+
+    visibilityState = setGearMenuOpen(visibilityState, true);
+    syncGearVisibility();
+
+    menu.hidden = false;
+    gearButton.setAttribute("aria-expanded", "true");
+    closeButton.focus();
+  };
+
+  const close = (): void => {
+    if (disposed || !visibilityState.menuOpen) {
+      return;
+    }
+
+    const targetToRestore = returnFocusTarget;
+    returnFocusTarget = null;
+    const revealOnClose = targetToRestore === gearButton;
+
+    visibilityState = setGearMenuOpen(
+      visibilityState,
+      false,
+      performance.now(),
+      revealOnClose,
+    );
+    syncGearVisibility();
+
+    menu.hidden = true;
+    gearButton.setAttribute("aria-expanded", "false");
+
+    if (
+      targetToRestore &&
+      targetToRestore.isConnected &&
+      targetToRestore !== document.body &&
+      targetToRestore !== document.documentElement
+    ) {
+      targetToRestore.focus();
+    } else if (
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body
+    ) {
+      document.activeElement.blur();
+    }
+  };
+
+  const toggle = (): void => {
+    if (visibilityState.menuOpen) {
+      close();
+    } else {
+      open();
+    }
+  };
+
+  const handleGearClick = (): void => {
+    if (disposed || !gearShown) {
+      return;
+    }
+    if (visibilityState.menuOpen) {
+      close();
+    } else {
+      open(gearButton);
+    }
+  };
+
+  const handleCloseClick = (): void => {
+    close();
+  };
+
+  const handleNameInput = (): void => {
+    const nextName = nameInput.value.slice(0, MAX_AQUARIUM_NAME_LENGTH);
+    if (nextName !== nameInput.value) {
+      nameInput.value = nextName;
+    }
+    settings.update({ aquariumName: nextName });
+  };
+
+  const handleMouseActivity = (): void => {
+    revealGear();
+  };
+
+  const handlePointerMove = (event: PointerEvent): void => {
+    if (event.pointerType === "touch") {
+      return;
+    }
+    revealGear();
+  };
+
+  const isTargetInsideQr = (target: EventTarget | null): boolean => {
+    return (
+      target instanceof Element && target.closest(".qr-card") !== null
+    );
+  };
+
+  const handlePointerDown = (event: PointerEvent): void => {
+    const target = event.target;
+    pointerDownInsideMenu = target instanceof Node && menu.contains(target);
+
+    if (
+      event.pointerType === "touch" &&
+      !visibilityState.menuOpen &&
+      !isTargetInsideQr(target) &&
+      !(target instanceof Node && gearButton.contains(target))
+    ) {
+      revealGear();
+    }
+  };
+
+  const handlePointerUp = (event: PointerEvent): void => {
+    if (event.pointerType !== "touch" || !visibilityState.menuOpen) {
+      return;
+    }
+    const target = event.target;
+    const startedInside = pointerDownInsideMenu;
+    pointerDownInsideMenu = false;
+    if (
+      !startedInside &&
+      !(target instanceof Node && menu.contains(target)) &&
+      !(target instanceof Node && gearButton.contains(target))
+    ) {
+      close();
+    }
+  };
+
+  const handleDocumentClick = (event: MouseEvent): void => {
+    const startedInside = pointerDownInsideMenu;
+    pointerDownInsideMenu = false;
+
+    if (!visibilityState.menuOpen || startedInside) {
+      return;
+    }
+    const target = event.target;
+    if (
+      target instanceof Node &&
+      (menu.contains(target) || gearButton.contains(target))
+    ) {
+      return;
+    }
+    close();
+  };
+
+  const handleMenuKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== "Tab" || !visibilityState.menuOpen) {
+      return;
+    }
+    const focusable = getFocusableElements(menu);
+    if (focusable.length === 0) {
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement;
+
+    if (event.shiftKey && (active === first || !menu.contains(active))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (active === last || !menu.contains(active))) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
+  const unsubscribeSettings = settings.onChange((next) => {
+    if (nameInput.value !== next.aquariumName) {
+      nameInput.value = next.aquariumName;
+    }
+  });
+
+  gearButton.addEventListener("click", handleGearClick);
+  closeButton.addEventListener("click", handleCloseClick);
+  nameInput.addEventListener("input", handleNameInput);
+  menu.addEventListener("keydown", handleMenuKeyDown);
+  window.addEventListener("mousemove", handleMouseActivity, { passive: true });
+  window.addEventListener("pointermove", handlePointerMove, { passive: true });
+  window.addEventListener("mousedown", handleMouseActivity, { passive: true });
+  window.addEventListener("pointerdown", handlePointerDown, { passive: true });
+  window.addEventListener("pointerup", handlePointerUp, { passive: true });
+  document.addEventListener("click", handleDocumentClick);
+
+  return {
+    isOpen(): boolean {
+      return visibilityState.menuOpen;
+    },
+    isGearShown(): boolean {
+      return gearShown;
+    },
+    open,
+    close,
+    toggle,
+    dispose(): void {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+      clearHideTimer();
+      unsubscribeSettings();
+      gearButton.removeEventListener("click", handleGearClick);
+      closeButton.removeEventListener("click", handleCloseClick);
+      nameInput.removeEventListener("input", handleNameInput);
+      menu.removeEventListener("keydown", handleMenuKeyDown);
+      window.removeEventListener("mousemove", handleMouseActivity);
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("mousedown", handleMouseActivity);
+      window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("pointerup", handlePointerUp);
+      document.removeEventListener("click", handleDocumentClick);
+      gearButton.remove();
+      menu.remove();
+    },
+  };
+}
