@@ -100,7 +100,7 @@ Goal: every animal has a name, and the tank looks after itself all evening.
 | tank-10 🤖 | Visitor numbers with Vercel Analytics | — |
 | tank-11 🤖 | A goodbye that fits the animal | tank-09 |
 | tank-12 💤 | A reliable test for the wagging tail (parked: becomes non-gating with tank-13) | tank-13 |
-| tank-13 🤖🧑 | Gating tests, and non-gating ones that only leave a record | — |
+| tank-13 ✅ | Gating tests, and non-gating ones that only leave a record | — |
 
 **Tank Keeper demo:** name a turtle, watch it swim with its name, and find a fresh tank an hour later.
 
@@ -116,6 +116,7 @@ Add-to-Home-Screen app mode, admin panel, gallery download, art direction pass.
 3. Tester (fresh session): `agy -p "Test ticket docs/tickets/<id>.md. Follow AGENTS.md (Tester)." --model gemini-4-neon-medium --mode accept-edits --sandbox --output-format json`
 4. FAIL → send the tester's report back to the builder (max 2 rounds, then a human looks).
 5. PASS → Claude reviews the diff (cross-model check) → you merge.
+6. After the merge: `factory record .` in the background. It runs the non-gating tests (`@show`) and only writes down the result; `factory history . "<test>"` shows it when somebody needs it.
 
 Note: in headless mode agy refuses shell commands unless allowed, so it can't run
 `npm test` etc. by default. Before the first ticket, allow only the check commands
