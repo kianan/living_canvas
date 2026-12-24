@@ -1,6 +1,9 @@
 # tank-13 — Two groups of tests
 
-**Goal:** after every merge only tests run that always give the same answer. Animation tests run when somebody asks for them.
+**Goal:** only tests that always give the same answer decide whether a change is good (**gating** tests). Animation tests still run after every merge, but only leave a record (**non-gating** tests): nobody reads it
+until it is needed.
+
+In this ticket "always" means gating and "on demand" means non-gating: recorded after each merge, looked at on demand.
 
 ## Why
 Running a test costs no tokens. An unreliable or unnecessary one does: a red result sends the ticket back to the builder, and somebody has to read the log. Of 62 build tries so far, 12 were sent back because of the
@@ -39,12 +42,20 @@ On demand (tag `@show`): how something moves or looks while it moves, comparing 
 3. No test in **always** uses `waitForTimeout` with more than 100 ms, compares two pictures of something that moves, or reads frame times.
 4. A drawing's whole way (color, name, send, arrive, reload, clear) is still tested in **always**, with the local and with the cloud transport.
 5. GitHub needs less than 4 minutes after a push.
+6. `npm run e2e:show -- --reporter=json` writes a result for every `@show` test, also when some fail (the factory's record is made from it).
 
 ## Planner's part, in the factory (not in this repo)
+- **Record, don't analyse.** `factory record <repo>`, started in the background after each merge, runs `e2e:show` once on the Mac (it has a graphics card, GitHub doesn't) in a separate copy of the merged commit. It never
+  calls an agent, never blocks or undoes a merge, and prints one line: "recorded: 41 passed, 2 failed".
+  - One line per run in `~/factory/records/<project>.jsonl`, kept for good: time, commit, ticket, how busy the computer was, and for every test: name, passed / failed / skipped, seconds, first line of the error.
+  - Playwright's pictures and full logs of **failed** tests in `~/factory/records/<project>/<commit>/`, for the last 30 merges.
+  - Only one recording at a time. If merges come faster, the newest waiting commit is recorded and the skipped ones are noted as "not recorded".
+- `factory history <repo> <part of a test's name>` shows, without tokens: the last merges with ✓ or ✗, the last commit it passed on, the first one it failed on after that, and how often it has failed in all.
+- **When a test has to be verified:** look at the history first. Mostly ✓ and then ✗ from one merge on → that merge is the suspect. ✓ and ✗ mixed → the test is unreliable. One single result proves nothing: run it 5 times.
 - The **tester** becomes the test keeper: for each new or changed browser test, its verdict says `always`, `on-demand` or `drop`, with a reason. The same call as now, so no extra agent.
 - The factory proves the claim by itself, without tokens: new or changed browser tests run 5 times. Not green every time → not allowed in **always**.
 - If a browser test fails, the factory runs only that test again. Green the second time → noted as unreliable, and the builder is **not** called.
-- `@show` tests run once before a merge, only if the ticket changes `src/display/`. A failure goes to the planner, not to the builder.
+- `@show` results are never sent to the builder or the tester. The planner looks only when the user reports something, or when a ticket is about that very animation.
 
 ## Out of scope
 Rewriting on-demand tests to make them reliable (tank-12 waits until somebody needs that test).
