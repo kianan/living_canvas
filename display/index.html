@@ -6,7 +6,9 @@
     <link rel="icon" href="data:," />
     <title>Aquarium — Living Canvas</title>
     <style>
-      html.qr-hidden .qr-card {
+      /* Both here, not only in the style sheet: Safari may run the script before that has loaded. */
+      html.qr-hidden .qr-card,
+      .qr-card.is-hidden {
         opacity: 0;
         visibility: hidden;
         pointer-events: none;

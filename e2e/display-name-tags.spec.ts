@@ -859,3 +859,39 @@ test(
     expect(patch.brightWhiteCount).toBeGreaterThan(15);
   }
 });
+
+test(
+  "every kind of animal shows its name tag once it swims",
+  { tag: "@show" },
+  async ({ page }) => {
+    test.setTimeout(patient(60_000));
+    await page.goto("/display/?test=1");
+    await page.waitForFunction(() => Boolean(window.__lc?.display));
+    const templateIds = await page.evaluate(
+      async () =>
+        (
+          (await (await fetch("/themes/aquarium/theme.json")).json()) as {
+            templates: string[];
+          }
+        ).templates,
+    );
+    const imageUrl = await createSolidFishDataUrl(page, "#22c55e", 64);
+    // One at a time: together, some tags are always behind the QR code or another animal.
+    for (const templateId of templateIds) {
+      await page.evaluate(async (drawing) => {
+        window.__lc?.display?.clear();
+        await window.__lc?.display?.addDrawing(drawing, { arrival: "instant" });
+      }, { ...makeDrawing(`tag-${templateId}`, imageUrl, { name: "Nemo" }), templateId });
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const pos = window.__lc?.display?.positions()[0];
+              return pos?.nameTag?.visible === true && pos.nameTag.opacity > 0.5;
+            }),
+          { message: templateId, timeout: patient(10_000) },
+        )
+        .toBe(true);
+    }
+  },
+);
