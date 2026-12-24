@@ -8,8 +8,13 @@ function resolveHtml(relativePath: string): string {
   return pathname.replace(/^\/([A-Za-z]:\/)/, "$1");
 }
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [fakeApiPlugin()],
+  define: {
+    __LC_ANALYTICS_ENABLED__: JSON.stringify(
+      command === "build" && process.env.VERCEL_ENV === "production",
+    ),
+  },
   // Vercel's Supabase integration adds public values under NEXT_PUBLIC_SUPABASE_*.
   // Everything matching these prefixes ends up in the page: never add a secret's prefix.
   envPrefix: ["VITE_", "NEXT_PUBLIC_SUPABASE_"],
@@ -22,4 +27,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

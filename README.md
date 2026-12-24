@@ -49,6 +49,8 @@ npm run check:live -- https://<your-deployment-url>
 
 Drawings are stored temporarily in a private bucket and automatically deleted after about two days.
 
+Production deployments use Vercel Web Analytics to count page visits to `/`, `/color/`, and `/display/`. No cookies, names, drawings, tank IDs (`?s=` query parameters and hashes are stripped before anything is sent), or custom events are collected, and analytics stay off in local development, preview deployments, and tests. View visitor counts in Vercel → project → Analytics.
+
 ## Docs
 
 - Architecture and conventions: [CLAUDE.md](CLAUDE.md)
