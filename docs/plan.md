@@ -98,6 +98,7 @@ Goal: every animal has a name, and the tank looks after itself all evening.
 | tank-08 🤖 | Seven new animals: clownfish, boxfish, parrotfish, cuttlefish, leaf sheep, sea bunny, garden eels | tank-07 |
 | tank-09 🤖 | Nine big swimmers: blue whale, whale shark, hammerhead, manta ray, dolphin, giant jellyfish, blacktip shark, mola mola, tuna | tank-08 |
 | tank-10 🤖 | Visitor numbers with Vercel Analytics | — |
+| tank-11 🤖 | A goodbye that fits the animal | tank-09 |
 
 **Tank Keeper demo:** name a turtle, watch it swim with its name, and find a fresh tank an hour later.
 
