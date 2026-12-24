@@ -309,7 +309,7 @@ test("send button is disabled before painting, after outside-only stroke, and af
   await expect(sendButton).toBeDisabled();
 });
 
-test("pressing N clears display, rotates join URL, ignores old tank, and accepts new tank", async ({
+test("pressing N clears display, rotates join URL, and accepts new tank", async ({
   context,
   page: displayPage,
 }) => {
@@ -334,9 +334,6 @@ test("pressing N clears display, rotates join URL, ignores old tank, and accepts
       .poll(() => getDisplayCount(displayPage), { timeout: 5_000 })
       .toBe(1);
 
-    // Prepare the old color page to send another fish to the old tank.
-    await oldColorPage.getByRole("button", { name: "Color another" }).click();
-
     // Press N on the display to start a new tank.
     await displayPage.keyboard.press("n");
 
@@ -348,14 +345,6 @@ test("pressing N clears display, rotates join URL, ignores old tank, and accepts
     await expect
       .poll(() => getDisplayCount(displayPage), { timeout: 5_000 })
       .toBe(0);
-
-    // Send a fish to the old tank: it must not appear on the display.
-    await paintInsideFish(oldColorPage);
-    await oldColorPage.getByTestId("send").click();
-    await expect(oldColorPage.getByTestId("sent")).toBeVisible();
-
-    await displayPage.waitForTimeout(400);
-    expect(await getDisplayCount(displayPage)).toBe(0);
 
     // Open the new join URL and send a fish: it must appear on the display.
     await newColorPage.goto(`${newJoinUrl}&test=1`);
@@ -375,3 +364,54 @@ test("pressing N clears display, rotates join URL, ignores old tank, and accepts
   expect(oldErrors).toEqual([]);
   expect(newErrors).toEqual([]);
 });
+
+test(
+  "after pressing N, a fish sent to the old tank does not appear",
+  { tag: "@show" },
+  async ({ context, page: displayPage }) => {
+    const oldColorPage = await context.newPage();
+    const oldErrors = collectPageErrors(oldColorPage);
+
+    try {
+      await displayPage.goto("/display/?test=1");
+      await displayPage.waitForFunction(() => Boolean(window.__lc?.display));
+
+      const oldJoinUrl = await readJoinUrl(displayPage);
+
+      await oldColorPage.goto(`${oldJoinUrl}&test=1`);
+      await expect(oldColorPage.getByTestId("canvas")).toBeVisible();
+      await paintInsideFish(oldColorPage);
+      await oldColorPage.getByTestId("send").click();
+      await expect(oldColorPage.getByTestId("sent")).toBeVisible();
+
+      await expect
+        .poll(() => getDisplayCount(displayPage), { timeout: 5_000 })
+        .toBe(1);
+
+      // Prepare the old color page to send another fish to the old tank.
+      await oldColorPage.getByRole("button", { name: "Color another" }).click();
+
+      // Press N on the display to start a new tank.
+      await displayPage.keyboard.press("n");
+
+      const joinUrlEl = displayPage.getByTestId("join-url");
+      await expect(joinUrlEl).not.toHaveText(oldJoinUrl);
+
+      await expect
+        .poll(() => getDisplayCount(displayPage), { timeout: 5_000 })
+        .toBe(0);
+
+      // Send a fish to the old tank: it must not appear on the display.
+      await paintInsideFish(oldColorPage);
+      await oldColorPage.getByTestId("send").click();
+      await expect(oldColorPage.getByTestId("sent")).toBeVisible();
+
+      await displayPage.waitForTimeout(400);
+      expect(await getDisplayCount(displayPage)).toBe(0);
+    } finally {
+      await oldColorPage.close();
+    }
+
+    expect(oldErrors).toEqual([]);
+  },
+);

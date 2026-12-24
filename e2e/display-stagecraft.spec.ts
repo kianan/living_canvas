@@ -80,9 +80,10 @@ async function submitLiveDrawings(
   );
 }
 
-test("AC2: a live drawing grows to at least 1.5x its normal size within 3 s and returns to normal within 7 s", async ({
-  page,
-}) => {
+test(
+  "AC2: a live drawing grows to at least 1.5x its normal size within 3 s and returns to normal within 7 s",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 
@@ -148,9 +149,10 @@ test("AC2: a live drawing grows to at least 1.5x its normal size within 3 s and 
   expect(peakScreenWidth).toBeGreaterThanOrEqual(settledScreenWidth * 1.5);
 });
 
-test("AC3: after a refresh with 5 drawings, none gets the big entrance", async ({
-  page,
-}) => {
+test(
+  "AC3: after a refresh with 5 drawings, none gets the big entrance",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 
@@ -201,9 +203,10 @@ test("AC3: after a refresh with 5 drawings, none gets the big entrance", async (
   expect(maxObservedWidth).toBeLessThan(3.2 * 1.2);
 });
 
-test("AC4: maxOnScreen + 1, clear(), and N give the expected count() and ids()", async ({
-  page,
-}) => {
+test(
+  "AC4: maxOnScreen + 1, clear(), and N give the expected count() and ids()",
+  { tag: "@show" },
+  async ({ page }) => {
   const themeRes = await page.request.get("/themes/aquarium/theme.json");
   expect(themeRes.ok()).toBe(true);
   const theme = (await themeRes.json()) as ThemeManifest;
@@ -309,9 +312,10 @@ test("AC4: maxOnScreen + 1, clear(), and N give the expected count() and ids()",
     });
 });
 
-test("AC5: 12 drawings within one second all arrive and the scene is calm again within 15 s", async ({
-  page,
-}) => {
+test(
+  "AC5: 12 drawings within one second all arrive and the scene is calm again within 15 s",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 
@@ -387,7 +391,10 @@ test("AC5: 12 drawings within one second all arrive and the scene is calm again 
   expect(Date.now() - startMs).toBeLessThanOrEqual(patient(15_000));
 });
 
-test("AC6: nothing overlaps the QR card during the show", async ({ page }) => {
+test(
+  "AC6: nothing overlaps the QR card during the show",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 
@@ -477,9 +484,10 @@ test("AC6: nothing overlaps the QR card during the show", async ({ page }) => {
   await expect(page.getByTestId("qr")).toBeVisible();
 });
 
-test("prefers-reduced-motion fades live arrivals in without splash or big show", async ({
-  page,
-}) => {
+test(
+  "prefers-reduced-motion fades live arrivals in without splash or big show",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));

@@ -15,7 +15,9 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "playwright test",
+    "e2e": "playwright test --grep-invert @show",
+    "e2e:show": "playwright test --grep @show",
+    "e2e:all": "playwright test",
     "check:live": "node scripts/check-live.mjs"
   },
   "dependencies": {

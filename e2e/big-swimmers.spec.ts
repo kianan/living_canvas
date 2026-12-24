@@ -571,9 +571,10 @@ test("AC5: each of the nine new big swimmers can be filled, named, sent, and arr
   expect(colorErrors).toEqual([]);
 });
 
-test("AC6: 40 animals including all nine new kinds, then clear all leaves exact baseline textures and geometries", async ({
-  page,
-}) => {
+test(
+  "AC6: 40 animals including all nine new kinds, then clear all leaves exact baseline textures and geometries",
+  { tag: "@show" },
+  async ({ page }) => {
   test.setTimeout(patient(90_000));
 
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -664,7 +665,10 @@ test("AC6: 40 animals including all nine new kinds, then clear all leaves exact 
     .toEqual(baselineInfo);
 });
 
-test("?motion=flap override applies on the display", async ({ page }) => {
+test(
+  "?motion=flap override applies on the display",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto("/display/?test=1&motion=flap");
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 

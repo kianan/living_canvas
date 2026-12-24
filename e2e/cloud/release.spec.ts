@@ -54,10 +54,10 @@ async function waitForRegularPoll(
   return (await response.json()) as { drawings: Array<{ id: string }> };
 }
 
-test("AC4 (cloud): 5-minute release removes oldest one by one, newer stays, and regular polls + reload do not bring released ones back", async ({
-  browser,
-  baseURL,
-}) => {
+test(
+  "AC4 (cloud): 5-minute release removes oldest one by one, newer stays, and regular polls + reload do not bring released ones back",
+  { tag: "@show" },
+  async ({ browser, baseURL }) => {
   test.setTimeout(patient(90_000));
 
   const displayContext = await browser.newContext({ baseURL });
@@ -174,10 +174,10 @@ test("AC4 (cloud): 5-minute release removes oldest one by one, newer stays, and 
   expect(displayErrors).toEqual([]);
 });
 
-test("AC4 (cloud): clear all needs two presses, keeps QR, survives regular checks, shows a new drawing, and reload shows only that one", async ({
-  browser,
-  baseURL,
-}) => {
+test(
+  "AC4 (cloud): clear all needs two presses, keeps QR, survives regular checks, shows a new drawing, and reload shows only that one",
+  { tag: "@show" },
+  async ({ browser, baseURL }) => {
   test.setTimeout(patient(90_000));
 
   const displayContext = await browser.newContext({ baseURL });

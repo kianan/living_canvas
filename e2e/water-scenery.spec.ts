@@ -341,9 +341,10 @@ async function overrideThemeScenery(
   });
 }
 
-test("AC2: empty tank with scenery looks different after 1 second and is not a flat gradient", async ({
-  page,
-}) => {
+test(
+  "AC2: empty tank with scenery looks different after 1 second and is not a flat gradient",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 
@@ -374,9 +375,10 @@ test("AC2: empty tank with scenery looks different after 1 second and is not a f
   expect(Number.isFinite(stats?.averageMs ?? NaN)).toBe(true);
 });
 
-test("AC3: scenery: [] gives the old flat-gradient look, and an unknown scenery name warns without breaking", async ({
-  page,
-}) => {
+test(
+  "AC3: scenery: [] gives the old flat-gradient look, and an unknown scenery name warns without breaking",
+  { tag: "@show" },
+  async ({ page }) => {
   await overrideThemeScenery(page, []);
 
   const warningsEmpty: string[] = [];
@@ -444,9 +446,10 @@ test("AC3: scenery: [] gives the old flat-gradient look, and an unknown scenery 
   ).toBe(true);
 });
 
-test("AC4: resizing keeps the floor at the bottom and seaweed at the sides (16:9, 4:3, 21:9, portrait)", async ({
-  page,
-}) => {
+test(
+  "AC4: resizing keeps the floor at the bottom and seaweed at the sides (16:9, 4:3, 21:9, portrait)",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 
@@ -515,9 +518,10 @@ test("AC4: resizing keeps the floor at the bottom and seaweed at the sides (16:9
   }
 });
 
-test("AC5: clear() leaves the scenery intact and leaving the page frees everything", async ({
-  page,
-}) => {
+test(
+  "AC5: clear() leaves the scenery intact and leaving the page frees everything",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 
@@ -645,9 +649,10 @@ test("AC5: clear() leaves the scenery intact and leaving the page frees everythi
   expect(unloadCheck?.canvasCount).toBe(0);
 });
 
-test("prefers-reduced-motion keeps scenery still without flashing or animation", async ({
-  page,
-}) => {
+test(
+  "prefers-reduced-motion keeps scenery still without flashing or animation",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));

@@ -118,9 +118,10 @@ test("AC1: clicking the address and QR code opens the tank's coloring page in a 
   await nextQrPopup.close();
 });
 
-test("AC2: gear starts hidden, appears on mouse move and disappears ~3 s later, stays while menu is open, and appears on tap", async ({
-  page,
-}) => {
+test(
+  "AC2: gear starts hidden, appears on mouse move and disappears ~3 s later, stays while menu is open, and appears on tap",
+  { tag: "@show" },
+  async ({ page }) => {
   test.setTimeout(patient(45_000));
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {

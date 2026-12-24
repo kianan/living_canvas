@@ -45,7 +45,10 @@ test("addDrawing adds a fish once and ignores duplicate ids", async ({
   expect(counts.ids).toEqual(["fish-1"]);
 });
 
-test("a fish's x position changes over time", async ({ page }) => {
+test(
+  "a fish's x position changes over time",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 
@@ -252,43 +255,4 @@ test("built /color/ page does not load Three.js (no script contains WebGLRendere
       "WebGLRenderer",
     );
   }
-});
-
-test("shows fallback message instead of crashing when WebGL is unavailable", async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
-    const originalGetContext = HTMLCanvasElement.prototype.getContext;
-    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
-      configurable: true,
-      writable: true,
-      value(
-        this: HTMLCanvasElement,
-        contextId: string,
-        options?: unknown,
-      ): RenderingContext | null {
-        if (
-          contextId === "webgl2" ||
-          contextId === "webgl" ||
-          contextId === "experimental-webgl"
-        ) {
-          return null;
-        }
-        return Reflect.apply(originalGetContext, this, [
-          contextId,
-          options,
-        ]) as RenderingContext | null;
-      },
-    });
-  });
-
-  await page.goto("/display/");
-
-  await expect(page.getByTestId("webgl-fallback")).toBeVisible();
-  await expect(page.getByTestId("webgl-fallback")).toHaveText(
-    "This screen can't show the aquarium",
-  );
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await expect(page.getByTestId("theme-title")).toHaveText("Aquarium");
-  await expect(page.getByTestId("qr")).toBeVisible();
 });

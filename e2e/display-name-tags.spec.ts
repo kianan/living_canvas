@@ -275,9 +275,10 @@ async function sampleBodyLeftRightRedBlue(
   );
 }
 
-test("AC2: named animal tag stays below it while arriving, swimming, and turning; unnamed animal has none", async ({
-  page,
-}) => {
+test(
+  "AC2: named animal tag stays below it while arriving, swimming, and turning; unnamed animal has none",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
@@ -456,9 +457,10 @@ test("AC2: named animal tag stays below it while arriving, swimming, and turning
     .toBe(true);
 });
 
-test("AC3: swimming left does not mirror the name tag pixels (flat and puffy)", async ({
-  page,
-}) => {
+test(
+  "AC3: swimming left does not mirror the name tag pixels (flat and puffy)",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/display/?test=1&look=flat");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
@@ -583,9 +585,10 @@ test("AC3: swimming left does not mirror the name tag pixels (flat and puffy)", 
   );
 });
 
-test("AC4: 40 named animals share textures/geometry and clearing all restores starting textures and geometries", async ({
-  page,
-}) => {
+test(
+  "AC4: 40 named animals share textures/geometry and clearing all restores starting textures and geometries",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
     timeout: patient(10_000),
@@ -682,9 +685,10 @@ test("AC4: 40 named animals share textures/geometry and clearing all restores st
     });
 });
 
-test("AC5: L, viewport resize, and lost & restored WebGL context keep the names visible", async ({
-  page,
-}) => {
+test(
+  "AC5: L, viewport resize, and lost & restored WebGL context keep the names visible",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/display/?test=1&look=flat");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
@@ -815,9 +819,10 @@ test("AC5: L, viewport resize, and lost & restored WebGL context keep the names 
   await assertNamesPresentAndRendered();
 });
 
-test("named animals work cleanly with prefers-reduced-motion", async ({
-  page,
-}) => {
+test(
+  "named animals work cleanly with prefers-reduced-motion",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {

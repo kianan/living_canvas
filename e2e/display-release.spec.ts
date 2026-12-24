@@ -63,9 +63,10 @@ async function submitDrawings(
   );
 }
 
-test("AC2: with 5 minutes and clock moved ahead, animals leave one by one, a newer one stays, and released ones stay away after reload", async ({
-  page,
-}) => {
+test(
+  "AC2: with 5 minutes and clock moved ahead, animals leave one by one, a newer one stays, and released ones stay away after reload",
+  { tag: "@show" },
+  async ({ page }) => {
   test.setTimeout(patient(45_000));
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
@@ -185,9 +186,10 @@ test("AC2: with 5 minutes and clock moved ahead, animals leave one by one, a new
   );
 });
 
-test("AC3: clear all needs two presses, one press + 5 s does nothing, keeps QR, accepts new drawing, and reload shows only that one", async ({
-  page,
-}) => {
+test(
+  "AC3: clear all needs two presses, one press + 5 s does nothing, keeps QR, accepts new drawing, and reload shows only that one",
+  { tag: "@show" },
+  async ({ page }) => {
   test.setTimeout(patient(45_000));
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
@@ -278,9 +280,10 @@ test("AC3: clear all needs two presses, one press + 5 s does nothing, keeps QR, 
   ).toEqual(["clear-fresh-1"]);
 });
 
-test("clear all clears animals waiting in line too and they stay away after reload", async ({
-  page,
-}) => {
+test(
+  "clear all clears animals waiting in line too and they stay away after reload",
+  { tag: "@show" },
+  async ({ page }) => {
   test.setTimeout(patient(45_000));
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {

@@ -370,10 +370,10 @@ test("AC4: send then reload is empty, and another tank id starts empty", async (
   await expect(page.getByTestId("send")).toBeDisabled();
 });
 
-test("AC5: send reaches display before reload drops the response, and sending again yields one fish total", async ({
-  context,
-  page: displayPage,
-}) => {
+test(
+  "AC5: send reaches display before reload drops the response, and sending again yields one fish total",
+  { tag: "@show" },
+  async ({ context, page: displayPage }) => {
   const colorPage = await context.newPage();
   const colorErrors = collectPageErrors(colorPage);
 
@@ -459,9 +459,10 @@ test("AC5: send reaches display before reload drops the response, and sending ag
   expect(colorErrors).toEqual([]);
 });
 
-test("AC6: goodbye picture appears after sending, is gone after 4s, Color another works during it, and reduced motion does not move", async ({
-  page,
-}) => {
+test(
+  "AC6: goodbye picture appears after sending, is gone after 4s, Color another works during it, and reduced motion does not move",
+  { tag: "@show" },
+  async ({ page }) => {
   // Part 1: goodbye appears after sending, animates, is gone within 4s, and revokes its Object URL.
   await page.goto(`/color/?s=${SESSION_AC6_A}&test=1`);
   await expect(page.getByTestId("canvas")).toBeVisible();
