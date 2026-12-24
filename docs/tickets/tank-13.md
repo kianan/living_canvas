@@ -46,12 +46,18 @@ On demand (tag `@show`): how something moves or looks while it moves, comparing 
 
 ## Planner's part, in the factory (not in this repo)
 - **Record, don't analyse.** `factory record <repo>`, started in the background after each merge, runs `e2e:show` once on the Mac (it has a graphics card, GitHub doesn't) in a separate copy of the merged commit. It never
-  calls an agent, never blocks or undoes a merge, and prints one line: "recorded: 41 passed, 2 failed".
-  - One line per run in `~/factory/records/<project>.jsonl`, kept for good: time, commit, ticket, how busy the computer was, and for every test: name, passed / failed / skipped, seconds, first line of the error.
-  - Playwright's pictures and full logs of **failed** tests in `~/factory/records/<project>/<commit>/`, for the last 30 merges.
+  calls an agent, never blocks or undoes a merge, and prints one line: "recorded: 41 passed, 2 unverified".
+  - One line per run in `~/factory/records/<project>.jsonl`, kept for good: time, commit, ticket, how busy the computer was, and for every test: name, status, seconds, first line of the error.
+  - **The status says only what is known.** A non-gating test is never recorded as "failed":
+    - `passed` ✓: it passed on this merge.
+    - `unverified` ?: it didn't pass, and nobody has looked yet. It may be a real fault or bad timing.
+    - `broken` ✗: somebody looked, and the app really is at fault. `false-alarm` ~: somebody looked, and the app is fine.
+    - `skipped`, `not recorded`: it didn't run.
+    `factory verify <repo> <part of a test's name> broken|false-alarm "<reason>"` changes `unverified` into one of the two, with date and reason. The first result is kept next to it.
+  - Playwright's pictures and full logs of **unverified** tests in `~/factory/records/<project>/<commit>/`, for the last 30 merges.
   - Only one recording at a time. If merges come faster, the newest waiting commit is recorded and the skipped ones are noted as "not recorded".
-- `factory history <repo> <part of a test's name>` shows, without tokens: the last merges with ✓ or ✗, the last commit it passed on, the first one it failed on after that, and how often it has failed in all.
-- **When a test has to be verified:** look at the history first. Mostly ✓ and then ✗ from one merge on → that merge is the suspect. ✓ and ✗ mixed → the test is unreliable. One single result proves nothing: run it 5 times.
+- `factory history <repo> <part of a test's name>` shows, without tokens: the last merges with their signs (✓ ? ✗ ~), the last commit it passed on, the first one after that where it didn't, and how often it didn't pass in all.
+- **When a test has to be verified:** look at the history first. Mostly ✓ and then ? from one merge on → that merge is the suspect. ✓ and ? mixed → the test is probably unreliable. One single result proves nothing: run it 5 times.
 - The **tester** becomes the test keeper: for each new or changed browser test, its verdict says `always`, `on-demand` or `drop`, with a reason. The same call as now, so no extra agent.
 - The factory proves the claim by itself, without tokens: new or changed browser tests run 5 times. Not green every time → not allowed in **always**.
 - If a browser test fails, the factory runs only that test again. Green the second time → noted as unreliable, and the builder is **not** called.
