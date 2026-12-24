@@ -12,6 +12,7 @@ export default defineConfig({
   use: {
     baseURL: BASE_URL,
     trace: "off",
+    screenshot: "only-on-failure",
   },
   projects: [
     {
@@ -21,7 +22,14 @@ export default defineConfig({
     },
     {
       name: "ipad",
-      testIgnore: "**/cloud/*.spec.ts",
+      testIgnore: [
+        "**/cloud/*.spec.ts",
+        // The 3D display is slow without a graphics card, and an iPad is not
+        // the projector: on GitHub these run in Chrome only.
+        ...(PATIENCE > 1
+          ? ["**/display*.spec.ts", "**/puffy-look.spec.ts", "**/water-scenery.spec.ts"]
+          : []),
+      ],
       use: {
         ...devices["iPad Pro 11"],
         // Four times fewer pixels to draw where there is no graphics card.

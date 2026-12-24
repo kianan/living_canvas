@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import type { Page } from "@playwright/test";
 import type { Drawing } from "../src/shared/types";
 import { expect, test } from "./fixtures";
 import { patient } from "./patience";
@@ -31,6 +32,29 @@ function makeDrawing(
   };
 }
 
+async function submitDrawing(
+  page: Page,
+  sessionId: string,
+  id: string,
+  name?: string,
+): Promise<void> {
+  await page.evaluate(
+    async ({ sid, b64, drawingId, drawingName }) => {
+      const transport = window.__lc?.transport;
+      if (!transport) {
+        throw new Error("window.__lc.transport is not registered");
+      }
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      await transport.submit(sid, new Blob([bytes], { type: "image/png" }), {
+        id: drawingId,
+        templateId: "fish-basic",
+        ...(drawingName !== undefined ? { name: drawingName } : {}),
+      });
+    },
+    { sid: sessionId, b64: VALID_PNG_BASE64, drawingId: id, drawingName: name },
+  );
+}
+
 test("a named drawing arrives with its name", async ({ page }) => {
   await page.goto("/display/?test=1");
   await page.waitForFunction(
@@ -46,26 +70,7 @@ test("a named drawing arrives with its name", async ({ page }) => {
     throw new Error("Expected #app[data-session-id]");
   }
 
-  await page.evaluate(
-    async ({ sid, b64 }) => {
-      const transport = window.__lc?.transport;
-      if (!transport) {
-        throw new Error("window.__lc.transport is not registered");
-      }
-      const binary = atob(b64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i += 1) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      const blob = new Blob([bytes], { type: "image/png" });
-      await transport.submit(sid, blob, {
-        id: "core-named-1",
-        templateId: "fish-basic",
-        name: "Nemo",
-      });
-    },
-    { sid: sessionId, b64: VALID_PNG_BASE64 },
-  );
+  await submitDrawing(page, sessionId, "core-named-1", "Nemo");
 
   await expect
     .poll(
@@ -95,6 +100,44 @@ test("a named drawing arrives with its name", async ({ page }) => {
       : null;
   });
   expect(unnamed).toEqual({ name: null, hasTag: false });
+});
+
+test("Clear all animals empties the tank for good, keeps the QR code, and the tank stays open", async ({
+  page,
+}) => {
+  const ready = () =>
+    page.waitForFunction(
+      () => Boolean(window.__lc?.display && window.__lc?.transport),
+      undefined,
+      { timeout: patient(10_000) },
+    );
+  const ids = () => page.evaluate(() => window.__lc?.display?.ids() ?? null);
+
+  await page.goto("/display/?test=1");
+  await ready();
+  const app = page.locator("#app");
+  await expect(app).toHaveAttribute("data-session-id", /.+/);
+  const sessionId = (await app.getAttribute("data-session-id")) ?? "";
+  const joinUrl = (await page.getByTestId("join-url").textContent()) ?? "";
+  expect(joinUrl).toContain(sessionId);
+
+  await submitDrawing(page, sessionId, "core-old-1");
+  await submitDrawing(page, sessionId, "core-old-2");
+  await expect.poll(ids).toEqual(["core-old-1", "core-old-2"]);
+
+  await page.keyboard.press("s");
+  const clearButton = page.getByTestId("clear-all-animals");
+  await expect(clearButton).toHaveText("Clear all animals");
+  await clearButton.dblclick();
+  await expect.poll(ids).toEqual([]);
+  await expect(page.getByTestId("join-url")).toHaveText(joinUrl);
+
+  await submitDrawing(page, sessionId, "core-new-1");
+  await expect.poll(ids).toEqual(["core-new-1"]);
+
+  await page.reload();
+  await ready();
+  await expect.poll(ids).toEqual(["core-new-1"]);
 });
 
 test("L switches the look and back", async ({ page }) => {
