@@ -1,5 +1,6 @@
 import "./style.css";
 import { toDataURL } from "qrcode";
+import { startAnalytics } from "../shared/analytics";
 import { getPageMeta } from "../shared/pages";
 import {
   buildJoinUrl,
@@ -356,3 +357,4 @@ const handlePageHide = (): void => {
 
 window.addEventListener("keydown", handleKeyDown);
 window.addEventListener("pagehide", handlePageHide);
+startAnalytics();

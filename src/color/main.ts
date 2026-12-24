@@ -1,4 +1,5 @@
 import "./style.css";
+import { startAnalytics } from "../shared/analytics";
 import { getPageMeta } from "../shared/pages";
 import { readSessionIdFromSearch } from "../shared/session";
 import { isTestMode, registerTestHooks } from "../shared/testHooks";
@@ -300,3 +301,4 @@ else document.querySelector('[data-testid="scan-message"]')?.remove();
 
 if (isTestMode()) registerTestHooks({ transport: getTransport() });
 void initColorPage(app, themeTitle, sessionId);
+startAnalytics();
