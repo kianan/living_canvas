@@ -19,9 +19,10 @@ function makeDrawing(
   };
 }
 
-test("a shark is wider than a puffer and a drawing with an unknown template still appears", async ({
-  page,
-}) => {
+test(
+  "a shark is wider than a puffer and a drawing with an unknown template still appears",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 
@@ -66,9 +67,10 @@ test("a shark is wider than a puffer and a drawing with an unknown template stil
   expect(result.unknownWidth).toBeLessThan(result.sharkWidth);
 });
 
-test("two screenshots of a slow fish 300 ms apart differ more in the tail half than in the head half", async ({
-  page,
-}) => {
+test(
+  "two screenshots of a slow fish 300 ms apart differ more in the tail half than in the head half",
+  { tag: "@show" },
+  async ({ page }) => {
   test.skip(PATIENCE > 1, "needs real-time speed, so a graphics card");
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));

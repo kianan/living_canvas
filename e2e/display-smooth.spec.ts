@@ -74,9 +74,10 @@ async function waitForFrames(page: Page, count = 2): Promise<void> {
   );
 }
 
-test("AC2: 40 animals with scenery work cleanly and count() is 40", async ({
-  page,
-}) => {
+test(
+  "AC2: 40 animals with scenery work cleanly and count() is 40",
+  { tag: "@show" },
+  async ({ page }) => {
   test.setTimeout(patient(60_000));
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
@@ -138,9 +139,10 @@ test("AC2: 40 animals with scenery work cleanly and count() is 40", async ({
   await expect(page.getByTestId("qr")).toBeVisible();
 });
 
-test("AC3: adding and removing 200 drawings leaves geometries and textures at baseline", async ({
-  page,
-}) => {
+test(
+  "AC3: adding and removing 200 drawings leaves geometries and textures at baseline",
+  { tag: "@show" },
+  async ({ page }) => {
   test.setTimeout(patient(90_000));
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
@@ -197,9 +199,10 @@ test("AC3: adding and removing 200 drawings leaves geometries and textures at ba
   expect(after.info).toEqual(baseline);
 });
 
-test("AC4: losing and restoring the WebGL context brings all animals back", async ({
-  page,
-}) => {
+test(
+  "AC4: losing and restoring the WebGL context brings all animals back",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
     timeout: patient(10_000),
@@ -336,9 +339,10 @@ test("AC4: losing and restoring the WebGL context brings all animals back", asyn
     .toBe(true);
 });
 
-test("AC5: without navigator.wakeLock, nothing is logged as an error", async ({
-  page,
-}) => {
+test(
+  "AC5: without navigator.wakeLock, nothing is logged as an error",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.addInitScript(() => {
     try {
       Object.defineProperty(navigator, "wakeLock", {
@@ -366,9 +370,10 @@ test("AC5: without navigator.wakeLock, nothing is logged as an error", async ({
   expect(await page.evaluate(() => window.__lc?.display?.count())).toBe(0);
 });
 
-test("AC5: with a wakeLock that refuses, nothing is logged as an error", async ({
-  page,
-}) => {
+test(
+  "AC5: with a wakeLock that refuses, nothing is logged as an error",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.addInitScript(() => {
     const win = window as Window & { __wakeLockAttempts?: number };
     win.__wakeLockAttempts = 0;
@@ -431,9 +436,10 @@ test("AC5: with a wakeLock that refuses, nothing is logged as an error", async (
   await waitForFrames(page, 2);
 });
 
-test("AC6: pointer hides and comes back; ?stats=1 shows the panel, without it there is none", async ({
-  page,
-}) => {
+test(
+  "AC6: pointer hides and comes back; ?stats=1 shows the panel, without it there is none",
+  { tag: "@show" },
+  async ({ page }) => {
   // Without ?stats=1, no stats panel is rendered.
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {

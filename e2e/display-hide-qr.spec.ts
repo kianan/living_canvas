@@ -264,9 +264,10 @@ test("AC2: switch and Q hide and show the card, stay hidden after reload (withou
   await expect(qrLink).toHaveAttribute("href", secondExpectedUrl);
 });
 
-test("AC3: typing Queen as the aquarium name does not hide the card", async ({
-  page,
-}) => {
+test(
+  "AC3: typing Queen as the aquarium name does not hide the card",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
     timeout: patient(10_000),
@@ -345,9 +346,10 @@ test("AC4: a drawing sent while the card is hidden arrives", async ({
   await expect(qrCard).toBeHidden();
 });
 
-test("AC5: hidden card link cannot be reached with Tab; an animal and its name can use the corner and leave smoothly when the card returns", async ({
-  page,
-}) => {
+test(
+  "AC5: hidden card link cannot be reached with Tab; an animal and its name can use the corner and leave smoothly when the card returns",
+  { tag: "@show" },
+  async ({ page }) => {
   test.setTimeout(patient(45_000));
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/display/?test=1");

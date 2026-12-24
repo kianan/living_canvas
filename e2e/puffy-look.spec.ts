@@ -152,9 +152,10 @@ async function sampleDiscScreenshot(
   );
 }
 
-test("L switches look() while keeping ids, ?look=puffy starts puffy, and invalid look counts as flat", async ({
-  page,
-}) => {
+test(
+  "L switches look() while keeping ids, ?look=puffy starts puffy, and invalid look counts as flat",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 
@@ -214,9 +215,10 @@ test("L switches look() while keeping ids, ?look=puffy starts puffy, and invalid
   expect(await page.evaluate(() => window.__lc?.display?.look())).toBe("flat");
 });
 
-test("seen from the front, a single-color body stays unchanged in flat and within 30% everywhere in puffy", async ({
-  page,
-}) => {
+test(
+  "seen from the front, a single-color body stays unchanged in flat and within 30% everywhere in puffy",
+  { tag: "@show" },
+  async ({ page }) => {
   const targetR = 240;
   const targetG = 100;
   const targetB = 30;
@@ -292,9 +294,10 @@ test("seen from the front, a single-color body stays unchanged in flat and withi
   expect(puffySample.topMeanR).toBeGreaterThan(puffySample.bottomMeanR);
 });
 
-test("with 30 animals, switching looks ten times leaves geometries and textures unchanged", async ({
-  page,
-}) => {
+test(
+  "with 30 animals, switching looks ten times leaves geometries and textures unchanged",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 

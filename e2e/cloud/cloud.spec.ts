@@ -154,7 +154,7 @@ test("fish sent from one browser context appears on another context's display wi
   expect(colorErrors).toEqual([]);
 });
 
-test("reloading display keeps the fish, pressing N empties it, and a fish sent to the old tank does not appear", async ({
+test("reloading display keeps the fish and pressing N empties it", async ({
   browser,
   baseURL,
 }) => {
@@ -189,9 +189,6 @@ test("reloading display keeps the fish, pressing N empties it, and a fish sent t
       .poll(() => getDisplayCount(displayPage), { timeout: 10_000 })
       .toBe(1);
 
-    // Prepare the old color page to send another fish to the old tank.
-    await colorPage.getByRole("button", { name: "Color another" }).click();
-
     // Press N on display -> empties tank and rotates join URL.
     await displayPage.keyboard.press("n");
     const joinUrlEl = displayPage.getByTestId("join-url");
@@ -203,28 +200,6 @@ test("reloading display keeps the fish, pressing N empties it, and a fish sent t
     await expect
       .poll(() => getDisplayCount(displayPage), { timeout: 5_000 })
       .toBe(0);
-
-    // Send a fish to the old tank: it must not appear on the display.
-    await paintInsideFish(colorPage);
-    await colorPage.getByTestId("send").click();
-    await expect(colorPage.getByTestId("sent")).toBeVisible();
-
-    // Trigger an immediate cloud poll on the display and wait for its API response.
-    const pollResponsePromise = displayPage.waitForResponse(
-      (res) =>
-        res.request().method() === "GET" &&
-        res.url().includes("/api/drawings") &&
-        res.url().includes(`s=${newSessionId}`),
-    );
-    await displayPage.evaluate(() => {
-      window.dispatchEvent(new Event("online"));
-    });
-    const pollResponse = await pollResponsePromise;
-    expect(pollResponse.ok()).toBe(true);
-    expect(await pollResponse.json()).toEqual({ drawings: [] });
-
-    await displayPage.waitForTimeout(300);
-    expect(await getDisplayCount(displayPage)).toBe(0);
   } finally {
     await displayContext.close();
     await colorContext.close();
@@ -234,10 +209,84 @@ test("reloading display keeps the fish, pressing N empties it, and a fish sent t
   expect(colorErrors).toEqual([]);
 });
 
-test("HTTP 500 from /api/drawings shows send-error, keeps paint, and retrying adds exactly one fish", async ({
-  browser,
-  baseURL,
-}) => {
+test(
+  "after pressing N, a fish sent to the old tank does not appear",
+  { tag: "@show" },
+  async ({ browser, baseURL }) => {
+    test.setTimeout(45_000);
+
+    const displayContext = await browser.newContext({ baseURL });
+    const colorContext = await browser.newContext({ baseURL });
+    const displayPage = await displayContext.newPage();
+    const colorPage = await colorContext.newPage();
+    const displayErrors = collectPageErrors(displayPage);
+    const colorErrors = collectPageErrors(colorPage);
+
+    try {
+      await displayPage.goto("/display/?test=1");
+      await displayPage.waitForFunction(() => Boolean(window.__lc?.display));
+
+      const oldJoinUrl = await readJoinUrl(displayPage);
+      await colorPage.goto(`${oldJoinUrl}&test=1`);
+      await expect(colorPage.getByTestId("canvas")).toBeVisible();
+      await paintInsideFish(colorPage);
+      await colorPage.getByTestId("send").click();
+      await expect(colorPage.getByTestId("sent")).toBeVisible();
+
+      await expect
+        .poll(() => getDisplayCount(displayPage), { timeout: 15_000 })
+        .toBe(1);
+
+      // Prepare the old color page to send another fish to the old tank.
+      await colorPage.getByRole("button", { name: "Color another" }).click();
+
+      // Press N on display -> empties tank and rotates join URL.
+      await displayPage.keyboard.press("n");
+      const joinUrlEl = displayPage.getByTestId("join-url");
+      await expect(joinUrlEl).not.toHaveText(oldJoinUrl);
+      const newJoinUrl = await readJoinUrl(displayPage);
+      const newSessionId = new URL(newJoinUrl).searchParams.get("s");
+      expect(newSessionId).toBeTruthy();
+
+      await expect
+        .poll(() => getDisplayCount(displayPage), { timeout: 5_000 })
+        .toBe(0);
+
+      // Send a fish to the old tank: it must not appear on the display.
+      await paintInsideFish(colorPage);
+      await colorPage.getByTestId("send").click();
+      await expect(colorPage.getByTestId("sent")).toBeVisible();
+
+      // Trigger an immediate cloud poll on the display and wait for its API response.
+      const pollResponsePromise = displayPage.waitForResponse(
+        (res) =>
+          res.request().method() === "GET" &&
+          res.url().includes("/api/drawings") &&
+          res.url().includes(`s=${newSessionId}`),
+      );
+      await displayPage.evaluate(() => {
+        window.dispatchEvent(new Event("online"));
+      });
+      const pollResponse = await pollResponsePromise;
+      expect(pollResponse.ok()).toBe(true);
+      expect(await pollResponse.json()).toEqual({ drawings: [] });
+
+      await displayPage.waitForTimeout(300);
+      expect(await getDisplayCount(displayPage)).toBe(0);
+    } finally {
+      await displayContext.close();
+      await colorContext.close();
+    }
+
+    expect(displayErrors).toEqual([]);
+    expect(colorErrors).toEqual([]);
+  },
+);
+
+test(
+  "HTTP 500 from /api/drawings shows send-error, keeps paint, and retrying adds exactly one fish",
+  { tag: "@show" },
+  async ({ browser, baseURL }) => {
   test.setTimeout(45_000);
 
   const displayContext = await browser.newContext({ baseURL });

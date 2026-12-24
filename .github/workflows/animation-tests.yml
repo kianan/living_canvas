@@ -1,0 +1,49 @@
+name: Animation tests
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e-show:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Browsers and their system files are already in here. Installing them took
+    # up to 18 minutes on slow days. Keep the version equal to @playwright/test.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+      options: --user 1001
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Animation tests
+        run: npm run e2e:show -- --shard=${{ matrix.part }}/3
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-show-report-${{ matrix.part }}
+          path: playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore

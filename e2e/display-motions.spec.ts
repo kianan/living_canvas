@@ -154,9 +154,10 @@ async function sampleDrawingLeftRightColors(
 }
 
 for (const kind of KNOWN_MOTIONS) {
-  test(`AC4: ?motion=${kind} appears, moves, and survives L and a resize`, async ({
-    page,
-  }) => {
+  test(
+    `AC4: ?motion=${kind} appears, moves, and survives L and a resize`,
+    { tag: "@show" },
+    async ({ page }) => {
     await page.goto(`/display/?test=1&motion=${kind}`);
     await page.waitForFunction(() => Boolean(window.__lc?.display));
 
@@ -261,9 +262,10 @@ for (const kind of KNOWN_MOTIONS) {
   });
 }
 
-test('AC5: facing: "front" is never mirrored when moving left or right', async ({
-  page,
-}) => {
+test(
+  'AC5: facing: "front" is never mirrored when moving left or right',
+  { tag: "@show" },
+  async ({ page }) => {
   await page.route("**/themes/aquarium/templates/fish-basic.json", (route) =>
     route.fulfill({
       status: 200,

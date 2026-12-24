@@ -275,9 +275,10 @@ async function sampleBodyLeftRightRedBlue(
   );
 }
 
-test("AC2: named animal tag stays below it while arriving, swimming, and turning; unnamed animal has none", async ({
-  page,
-}) => {
+test(
+  "AC2: named animal tag stays below it while arriving, swimming, and turning; unnamed animal has none",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
@@ -456,9 +457,10 @@ test("AC2: named animal tag stays below it while arriving, swimming, and turning
     .toBe(true);
 });
 
-test("AC3: swimming left does not mirror the name tag pixels (flat and puffy)", async ({
-  page,
-}) => {
+test(
+  "AC3: swimming left does not mirror the name tag pixels (flat and puffy)",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/display/?test=1&look=flat");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
@@ -583,9 +585,10 @@ test("AC3: swimming left does not mirror the name tag pixels (flat and puffy)", 
   );
 });
 
-test("AC4: 40 named animals share textures/geometry and clearing all restores starting textures and geometries", async ({
-  page,
-}) => {
+test(
+  "AC4: 40 named animals share textures/geometry and clearing all restores starting textures and geometries",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
     timeout: patient(10_000),
@@ -682,9 +685,10 @@ test("AC4: 40 named animals share textures/geometry and clearing all restores st
     });
 });
 
-test("AC5: L, viewport resize, and lost & restored WebGL context keep the names visible", async ({
-  page,
-}) => {
+test(
+  "AC5: L, viewport resize, and lost & restored WebGL context keep the names visible",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/display/?test=1&look=flat");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
@@ -815,9 +819,10 @@ test("AC5: L, viewport resize, and lost & restored WebGL context keep the names 
   await assertNamesPresentAndRendered();
 });
 
-test("named animals work cleanly with prefers-reduced-motion", async ({
-  page,
-}) => {
+test(
+  "named animals work cleanly with prefers-reduced-motion",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display), undefined, {
@@ -854,3 +859,39 @@ test("named animals work cleanly with prefers-reduced-motion", async ({
     expect(patch.brightWhiteCount).toBeGreaterThan(15);
   }
 });
+
+test(
+  "every kind of animal shows its name tag once it swims",
+  { tag: "@show" },
+  async ({ page }) => {
+    test.setTimeout(patient(60_000));
+    await page.goto("/display/?test=1");
+    await page.waitForFunction(() => Boolean(window.__lc?.display));
+    const templateIds = await page.evaluate(
+      async () =>
+        (
+          (await (await fetch("/themes/aquarium/theme.json")).json()) as {
+            templates: string[];
+          }
+        ).templates,
+    );
+    const imageUrl = await createSolidFishDataUrl(page, "#22c55e", 64);
+    // One at a time: together, some tags are always behind the QR code or another animal.
+    for (const templateId of templateIds) {
+      await page.evaluate(async (drawing) => {
+        window.__lc?.display?.clear();
+        await window.__lc?.display?.addDrawing(drawing, { arrival: "instant" });
+      }, { ...makeDrawing(`tag-${templateId}`, imageUrl, { name: "Nemo" }), templateId });
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const pos = window.__lc?.display?.positions()[0];
+              return pos?.nameTag?.visible === true && pos.nameTag.opacity > 0.5;
+            }),
+          { message: templateId, timeout: patient(10_000) },
+        )
+        .toBe(true);
+    }
+  },
+);

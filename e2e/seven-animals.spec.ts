@@ -4,22 +4,6 @@ import type { Page } from "@playwright/test";
 import { collectPageErrors, expect, test } from "./fixtures";
 import { patient } from "./patience";
 
-const CHOOSER_SESSION_ID = "91111111-1111-4111-8111-111111111111";
-
-interface ViewportSpec {
-  readonly name: string;
-  readonly width: number;
-  readonly height: number;
-}
-
-interface Box {
-  readonly label: string;
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
 interface CanvasPoint {
   readonly x: number;
   readonly y: number;
@@ -33,42 +17,6 @@ interface NewAnimalCase {
   readonly tagName: string;
   readonly fillPoint: CanvasPoint;
 }
-
-const VIEWPORTS: readonly ViewportSpec[] = [
-  { name: "iPad Pro landscape", width: 1194, height: 834 },
-  { name: "iPad Pro portrait", width: 834, height: 1194 },
-  { name: "small iPad landscape", width: 1080, height: 700 },
-  { name: "small iPad portrait", width: 810, height: 960 },
-  { name: "phone portrait", width: 390, height: 720 },
-];
-
-const ALL_CARD_LABELS: readonly string[] = [
-  "Fish 1",
-  "Fish 2",
-  "Fish 3",
-  "Fish 4",
-  "Fish 5",
-  "Fish 6",
-  "Fish 7",
-  "Fish 8",
-  "Fish 9",
-  "Clownfish",
-  "Boxfish",
-  "Bumphead parrotfish",
-  "Giant cuttlefish",
-  "Leaf sheep",
-  "Sea bunny",
-  "Garden eels",
-  "Blue whale",
-  "Whale shark",
-  "Hammerhead shark",
-  "Manta ray",
-  "Dolphin",
-  "Giant jellyfish",
-  "Blacktip reef shark",
-  "Mola mola",
-  "Tuna",
-];
 
 const SEVEN_NEW_ANIMALS: readonly NewAnimalCase[] = [
   {
@@ -146,15 +94,6 @@ const TINY_PNG_DATA_URL =
       "</svg>",
   );
 
-function boxesOverlap(a: Box, b: Box): boolean {
-  return (
-    a.x < b.x + b.width &&
-    a.x + a.width > b.x &&
-    a.y < b.y + b.height &&
-    a.y + a.height > b.y
-  );
-}
-
 async function dispatchCanvasTap(
   page: Page,
   point: CanvasPoint,
@@ -199,70 +138,6 @@ async function dispatchCanvasTap(
   }, point);
 }
 
-async function dispatchCanvasStroke(
-  page: Page,
-  points: readonly CanvasPoint[],
-): Promise<void> {
-  await page.evaluate((pts) => {
-    const target = document.querySelector<HTMLElement>(
-      '[data-testid="canvas"]',
-    );
-    if (!target || pts.length === 0) {
-      throw new Error("Canvas element not found or empty stroke");
-    }
-    const rect = target.getBoundingClientRect();
-    const toClient = (p: { x: number; y: number }) => ({
-      clientX: rect.left + (p.x / 1024) * rect.width,
-      clientY: rect.top + (p.y / 1024) * rect.height,
-    });
-
-    const first = toClient(pts[0]);
-    target.dispatchEvent(
-      new PointerEvent("pointerdown", {
-        pointerId: 1,
-        pointerType: "pen",
-        isPrimary: true,
-        button: 0,
-        buttons: 1,
-        bubbles: true,
-        cancelable: true,
-        clientX: first.clientX,
-        clientY: first.clientY,
-      }),
-    );
-    for (let i = 1; i < pts.length; i += 1) {
-      const next = toClient(pts[i]);
-      target.dispatchEvent(
-        new PointerEvent("pointermove", {
-          pointerId: 1,
-          pointerType: "pen",
-          isPrimary: true,
-          button: 0,
-          buttons: 1,
-          bubbles: true,
-          cancelable: true,
-          clientX: next.clientX,
-          clientY: next.clientY,
-        }),
-      );
-    }
-    const last = toClient(pts[pts.length - 1]);
-    target.dispatchEvent(
-      new PointerEvent("pointerup", {
-        pointerId: 1,
-        pointerType: "pen",
-        isPrimary: true,
-        button: 0,
-        buttons: 0,
-        bubbles: true,
-        cancelable: true,
-        clientX: last.clientX,
-        clientY: last.clientY,
-      }),
-    );
-  }, points);
-}
-
 async function readJoinUrl(displayPage: Page): Promise<string> {
   const joinUrlEl = displayPage.getByTestId("join-url");
   await expect(joinUrlEl).toHaveText(/\/color\/\?s=/);
@@ -273,164 +148,7 @@ async function readJoinUrl(displayPage: Page): Promise<string> {
   return joinUrl;
 }
 
-async function assertChooserLayoutAtAllViewports(
-  page: Page,
-  modeLabel: string,
-): Promise<void> {
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
-
-  for (const viewport of VIEWPORTS) {
-    await page.setViewportSize({
-      width: viewport.width,
-      height: viewport.height,
-    });
-
-    const overflow = await page.evaluate(() => {
-      const dlg = document.querySelector<HTMLElement>(
-        '[data-testid="fish-chooser"]',
-      );
-      const panel = dlg?.querySelector<HTMLElement>(".fish-chooser-panel");
-      const grid = dlg?.querySelector<HTMLElement>(".fish-chooser-grid");
-      return {
-        docScrollWidth: document.documentElement.scrollWidth,
-        docScrollHeight: document.documentElement.scrollHeight,
-        innerWidth: window.innerWidth,
-        innerHeight: window.innerHeight,
-        panelOverflowX: panel ? panel.scrollWidth - panel.clientWidth : 999,
-        panelOverflowY: panel ? panel.scrollHeight - panel.clientHeight : 999,
-        gridOverflowX: grid ? grid.scrollWidth - grid.clientWidth : 999,
-        gridOverflowY: grid ? grid.scrollHeight - grid.clientHeight : 999,
-      };
-    });
-
-    expect(
-      overflow.docScrollWidth,
-      `${modeLabel} ${viewport.name}: doc horizontal overflow`,
-    ).toBeLessThanOrEqual(overflow.innerWidth);
-    expect(
-      overflow.docScrollHeight,
-      `${modeLabel} ${viewport.name}: doc vertical overflow`,
-    ).toBeLessThanOrEqual(overflow.innerHeight);
-    expect(
-      overflow.panelOverflowX,
-      `${modeLabel} ${viewport.name}: panel horizontal overflow`,
-    ).toBeLessThanOrEqual(0);
-    expect(
-      overflow.panelOverflowY,
-      `${modeLabel} ${viewport.name}: panel vertical overflow`,
-    ).toBeLessThanOrEqual(0);
-    expect(
-      overflow.gridOverflowX,
-      `${modeLabel} ${viewport.name}: grid horizontal overflow`,
-    ).toBeLessThanOrEqual(0);
-    expect(
-      overflow.gridOverflowY,
-      `${modeLabel} ${viewport.name}: grid vertical overflow`,
-    ).toBeLessThanOrEqual(0);
-
-    const minSize = viewport.name === "phone portrait" ? 56 : 88;
-    const cardBoxes: Box[] = [];
-    for (const label of ALL_CARD_LABELS) {
-      const card = dialog.getByRole("button", { name: label });
-      await expect(card).toBeVisible();
-      const box = await card.boundingBox();
-      expect(box, `${modeLabel} ${viewport.name}: ${label} box`).not.toBeNull();
-      if (!box) {
-        continue;
-      }
-      expect(
-        box.width,
-        `${modeLabel} ${viewport.name}: ${label} width >= ${minSize}`,
-      ).toBeGreaterThanOrEqual(minSize);
-      expect(
-        box.height,
-        `${modeLabel} ${viewport.name}: ${label} height >= ${minSize}`,
-      ).toBeGreaterThanOrEqual(minSize);
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.y).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
-
-      cardBoxes.push({
-        label,
-        x: box.x,
-        y: box.y,
-        width: box.width,
-        height: box.height,
-      });
-    }
-
-    expect(cardBoxes).toHaveLength(25);
-
-    for (let row = 0; row < 5; row += 1) {
-      const r0 = cardBoxes[row * 5];
-      for (let col = 1; col < 5; col += 1) {
-        const prev = cardBoxes[row * 5 + col - 1];
-        const curr = cardBoxes[row * 5 + col];
-        expect(Math.abs(curr.y - r0.y)).toBeLessThanOrEqual(2);
-        expect(prev.x).toBeLessThan(curr.x);
-      }
-    }
-
-    const closeBox = await dialog
-      .getByRole("button", { name: "Close" })
-      .boundingBox();
-    expect(closeBox).not.toBeNull();
-    const allBoxes: Box[] = closeBox
-      ? [
-          {
-            label: "Close",
-            x: closeBox.x,
-            y: closeBox.y,
-            width: closeBox.width,
-            height: closeBox.height,
-          },
-          ...cardBoxes,
-        ]
-      : cardBoxes;
-
-    for (let i = 0; i < allBoxes.length; i += 1) {
-      for (let j = i + 1; j < allBoxes.length; j += 1) {
-        expect(
-          boxesOverlap(allBoxes[i], allBoxes[j]),
-          `${modeLabel} ${viewport.name}: "${allBoxes[i].label}" overlaps "${allBoxes[j].label}"`,
-        ).toBe(false);
-      }
-    }
-  }
-}
-
-test("AC3: chooser with 25 cards fits all five P3-01 sizes without overlap or overflow, both modal and after sending", async ({
-  page,
-}) => {
-  await page.goto(`/color/?s=${CHOOSER_SESSION_ID}&test=1`);
-  await expect(page.getByTestId("canvas")).toBeVisible();
-
-  const changeFishButton = page.getByRole("button", { name: "Change fish" });
-  await expect(changeFishButton).toBeEnabled();
-  await changeFishButton.click();
-
-  await assertChooserLayoutAtAllViewports(page, "modal");
-
-  await page.getByRole("button", { name: "Close" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-
-  // Paint and send, then open the after-send chooser and verify all five viewports.
-  await page.setViewportSize({ width: 1194, height: 834 });
-  await dispatchCanvasStroke(page, [
-    { x: 420, y: 460 },
-    { x: 540, y: 460 },
-    { x: 640, y: 460 },
-  ]);
-  await page.getByTestId("send").click();
-  await expect(page.getByTestId("sent")).toBeVisible();
-  await page.getByRole("button", { name: "Color another" }).click();
-
-  await assertChooserLayoutAtAllViewports(page, "after-send");
-});
-
-test("AC4: each of the seven new animals can be filled, named, sent, and arrives with the right motion and a visible name tag", async ({
+test("AC4: each of the seven new animals can be filled, named, sent, and arrives with the right motion and its name", async ({
   context,
   page: displayPage,
 }) => {
@@ -458,12 +176,6 @@ test("AC4: each of the seven new animals can be filled, named, sent, and arrives
     await expect(changeFishButton).toBeEnabled();
 
     const seenIds = new Set<string>();
-    const arrived: Array<{
-      readonly id: string;
-      readonly templateId: string;
-      readonly motion: string;
-      readonly tagName: string;
-    }> = [];
 
     for (let i = 0; i < SEVEN_NEW_ANIMALS.length; i += 1) {
       const animal = SEVEN_NEW_ANIMALS[i];
@@ -522,34 +234,7 @@ test("AC4: each of the seven new animals can be filled, named, sent, and arrives
       seenIds.add(added.id);
       expect(added.motion).toBe(animal.motion);
       expect(added.name).toBe(animal.tagName);
-      arrived.push({
-        id: added.id,
-        templateId: animal.templateId,
-        motion: animal.motion,
-        tagName: animal.tagName,
-      });
     }
-
-    // Confirm every new animal reaches swimming phase with a visible name tag.
-    await expect
-      .poll(
-        () =>
-          displayPage.evaluate((entries) => {
-            const current = window.__lc?.display?.positions() ?? [];
-            const byId = new Map(current.map((p) => [p.id, p]));
-            return entries.every((entry) => {
-              const pos = byId.get(entry.id);
-              return (
-                pos?.phase === "swimming" &&
-                pos.name === entry.tagName &&
-                pos.nameTag?.visible === true &&
-                (pos.nameTag?.opacity ?? 0) > 0.5
-              );
-            });
-          }, arrived),
-        { timeout: patient(25_000), intervals: [150] },
-      )
-      .toBe(true);
   } finally {
     await colorPage.close();
   }
@@ -557,9 +242,10 @@ test("AC4: each of the seven new animals can be filled, named, sent, and arrives
   expect(colorErrors).toEqual([]);
 });
 
-test("AC5: a sea slug that changes direction is turned the other way; garden eels are never mirrored", async ({
-  page,
-}) => {
+test(
+  "AC5: a sea slug that changes direction is turned the other way; garden eels are never mirrored",
+  { tag: "@show" },
+  async ({ page }) => {
   test.setTimeout(patient(40_000));
 
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -681,9 +367,10 @@ test("AC5: a sea slug that changes direction is turned the other way; garden eel
   expect(eelsCheck.eelsQrX).toBeLessThan(4.5);
 });
 
-test("AC6: with all 25 kinds on the display, L, resize, and clear all work and leave nothing behind", async ({
-  page,
-}) => {
+test(
+  "AC6: with all 25 kinds on the display, L, resize, and clear all work and leave nothing behind",
+  { tag: "@show" },
+  async ({ page }) => {
   test.setTimeout(patient(60_000));
 
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -786,9 +473,10 @@ test("AC6: with all 25 kinds on the display, L, resize, and clear all work and l
     .toEqual(baselineInfo);
 });
 
-test("?motion=crawl and ?motion=sway overrides apply on the display", async ({
-  page,
-}) => {
+test(
+  "?motion=crawl and ?motion=sway overrides apply on the display",
+  { tag: "@show" },
+  async ({ page }) => {
   for (const motion of ["crawl", "sway"] as const) {
     await page.goto(`/display/?test=1&motion=${motion}`);
     await page.waitForFunction(() => Boolean(window.__lc?.display));

@@ -12,6 +12,7 @@ export default defineConfig({
   use: {
     baseURL: BASE_URL,
     trace: "off",
+    screenshot: "only-on-failure",
   },
   projects: [
     {

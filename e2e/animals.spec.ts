@@ -2,22 +2,7 @@ import type { Page } from "@playwright/test";
 import { collectPageErrors, expect, test } from "./fixtures";
 import { patient } from "./patience";
 
-const CHOOSER_SESSION_ID = "77777777-7777-4777-8777-777777777777";
 const LAZY_SESSION_ID = "88888888-8888-4888-8888-888888888888";
-
-interface ViewportSpec {
-  readonly name: string;
-  readonly width: number;
-  readonly height: number;
-}
-
-interface Box {
-  readonly label: string;
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
 
 interface CanvasPoint {
   readonly x: number;
@@ -31,14 +16,6 @@ interface NewAnimalCase {
   readonly color: string;
   readonly fillPoint: CanvasPoint;
 }
-
-const VIEWPORTS: readonly ViewportSpec[] = [
-  { name: "iPad Pro landscape", width: 1194, height: 834 },
-  { name: "iPad Pro portrait", width: 834, height: 1194 },
-  { name: "small iPad landscape", width: 1080, height: 700 },
-  { name: "small iPad portrait", width: 810, height: 960 },
-  { name: "phone portrait", width: 390, height: 720 },
-];
 
 const NEW_ANIMALS: readonly NewAnimalCase[] = [
   {
@@ -77,15 +54,6 @@ const NEW_ANIMALS: readonly NewAnimalCase[] = [
     fillPoint: { x: 512, y: 480 },
   },
 ];
-
-function boxesOverlap(a: Box, b: Box): boolean {
-  return (
-    a.x < b.x + b.width &&
-    a.x + a.width > b.x &&
-    a.y < b.y + b.height &&
-    a.y + a.height > b.y
-  );
-}
 
 async function dispatchCanvasTap(
   page: Page,
@@ -205,202 +173,10 @@ async function readJoinUrl(displayPage: Page): Promise<string> {
   return joinUrl;
 }
 
-const CHOOSER_CARD_LABELS: readonly string[] = [
-  "Fish 1",
-  "Fish 2",
-  "Fish 3",
-  "Fish 4",
-  "Fish 5",
-  "Fish 6",
-  "Fish 7",
-  "Fish 8",
-  "Fish 9",
-  "Clownfish",
-  "Boxfish",
-  "Bumphead parrotfish",
-  "Giant cuttlefish",
-  "Leaf sheep",
-  "Sea bunny",
-  "Garden eels",
-  "Blue whale",
-  "Whale shark",
-  "Hammerhead shark",
-  "Manta ray",
-  "Dolphin",
-  "Giant jellyfish",
-  "Blacktip reef shark",
-  "Mola mola",
-  "Tuna",
-];
-
-test("AC2: chooser shows twenty-five cards in a 5x5 grid (>= 88x88 px on iPad, >= 56x56 px on phone), fully visible and non-overlapping at all five P3-01 sizes", async ({
-  page,
-}) => {
-  await page.goto(`/color/?s=${CHOOSER_SESSION_ID}&test=1`);
-  await expect(page.getByTestId("canvas")).toBeVisible();
-
-  const changeFishButton = page.getByRole("button", { name: "Change fish" });
-  await expect(changeFishButton).toBeEnabled();
-  await changeFishButton.click();
-
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
-
-  for (const viewport of VIEWPORTS) {
-    await page.setViewportSize({
-      width: viewport.width,
-      height: viewport.height,
-    });
-
-    const overflow = await page.evaluate(() => {
-      const dlg = document.querySelector<HTMLElement>(
-        '[data-testid="fish-chooser"]',
-      );
-      const panel = dlg?.querySelector<HTMLElement>(".fish-chooser-panel");
-      const grid = dlg?.querySelector<HTMLElement>(".fish-chooser-grid");
-      return {
-        docScrollWidth: document.documentElement.scrollWidth,
-        docScrollHeight: document.documentElement.scrollHeight,
-        innerWidth: window.innerWidth,
-        innerHeight: window.innerHeight,
-        panelOverflowX: panel ? panel.scrollWidth - panel.clientWidth : 999,
-        panelOverflowY: panel ? panel.scrollHeight - panel.clientHeight : 999,
-        gridOverflowX: grid ? grid.scrollWidth - grid.clientWidth : 999,
-        gridOverflowY: grid ? grid.scrollHeight - grid.clientHeight : 999,
-      };
-    });
-
-    expect(
-      overflow.docScrollWidth,
-      `${viewport.name}: doc horizontal overflow`,
-    ).toBeLessThanOrEqual(overflow.innerWidth);
-    expect(
-      overflow.docScrollHeight,
-      `${viewport.name}: doc vertical overflow`,
-    ).toBeLessThanOrEqual(overflow.innerHeight);
-    expect(
-      overflow.panelOverflowX,
-      `${viewport.name}: panel horizontal overflow`,
-    ).toBeLessThanOrEqual(0);
-    expect(
-      overflow.panelOverflowY,
-      `${viewport.name}: panel vertical overflow`,
-    ).toBeLessThanOrEqual(0);
-    expect(
-      overflow.gridOverflowX,
-      `${viewport.name}: grid horizontal overflow`,
-    ).toBeLessThanOrEqual(0);
-    expect(
-      overflow.gridOverflowY,
-      `${viewport.name}: grid vertical overflow`,
-    ).toBeLessThanOrEqual(0);
-
-    const minCardSize = viewport.name === "phone portrait" ? 56 : 88;
-    const cardBoxes: Box[] = [];
-    for (const label of CHOOSER_CARD_LABELS) {
-      const card = dialog.getByRole("button", { name: label });
-      await expect(card).toBeVisible();
-      const box = await card.boundingBox();
-      expect(box, `${viewport.name}: ${label} box`).not.toBeNull();
-      if (!box) {
-        continue;
-      }
-      expect(
-        box.width,
-        `${viewport.name}: ${label} width >= ${minCardSize}`,
-      ).toBeGreaterThanOrEqual(minCardSize);
-      expect(
-        box.height,
-        `${viewport.name}: ${label} height >= ${minCardSize}`,
-      ).toBeGreaterThanOrEqual(minCardSize);
-      expect(box.x, `${viewport.name}: ${label} left`).toBeGreaterThanOrEqual(
-        0,
-      );
-      expect(box.y, `${viewport.name}: ${label} top`).toBeGreaterThanOrEqual(0);
-      expect(
-        box.x + box.width,
-        `${viewport.name}: ${label} right`,
-      ).toBeLessThanOrEqual(viewport.width);
-      expect(
-        box.y + box.height,
-        `${viewport.name}: ${label} bottom`,
-      ).toBeLessThanOrEqual(viewport.height);
-
-      cardBoxes.push({
-        label,
-        x: box.x,
-        y: box.y,
-        width: box.width,
-        height: box.height,
-      });
-    }
-
-    expect(cardBoxes).toHaveLength(25);
-
-    // Verify 5x5 layout: five rows of five cards each.
-    for (let row = 0; row < 5; row += 1) {
-      const r0 = cardBoxes[row * 5];
-      const r1 = cardBoxes[row * 5 + 1];
-      const r2 = cardBoxes[row * 5 + 2];
-      const r3 = cardBoxes[row * 5 + 3];
-      const r4 = cardBoxes[row * 5 + 4];
-      expect(Math.abs(r1.y - r0.y)).toBeLessThanOrEqual(2);
-      expect(Math.abs(r2.y - r0.y)).toBeLessThanOrEqual(2);
-      expect(Math.abs(r3.y - r0.y)).toBeLessThanOrEqual(2);
-      expect(Math.abs(r4.y - r0.y)).toBeLessThanOrEqual(2);
-      expect(r0.x).toBeLessThan(r1.x);
-      expect(r1.x).toBeLessThan(r2.x);
-      expect(r2.x).toBeLessThan(r3.x);
-      expect(r3.x).toBeLessThan(r4.x);
-    }
-    for (let col = 0; col < 5; col += 1) {
-      const c0 = cardBoxes[col];
-      const c1 = cardBoxes[col + 5];
-      const c2 = cardBoxes[col + 10];
-      const c3 = cardBoxes[col + 15];
-      const c4 = cardBoxes[col + 20];
-      expect(Math.abs(c1.x - c0.x)).toBeLessThanOrEqual(2);
-      expect(Math.abs(c2.x - c0.x)).toBeLessThanOrEqual(2);
-      expect(Math.abs(c3.x - c0.x)).toBeLessThanOrEqual(2);
-      expect(Math.abs(c4.x - c0.x)).toBeLessThanOrEqual(2);
-      expect(c0.y).toBeLessThan(c1.y);
-      expect(c1.y).toBeLessThan(c2.y);
-      expect(c2.y).toBeLessThan(c3.y);
-      expect(c3.y).toBeLessThan(c4.y);
-    }
-
-    const closeBox = await dialog
-      .getByRole("button", { name: "Close" })
-      .boundingBox();
-    expect(closeBox, `${viewport.name}: Close box`).not.toBeNull();
-    const allBoxes: Box[] = closeBox
-      ? [
-          {
-            label: "Close",
-            x: closeBox.x,
-            y: closeBox.y,
-            width: closeBox.width,
-            height: closeBox.height,
-          },
-          ...cardBoxes,
-        ]
-      : cardBoxes;
-
-    for (let i = 0; i < allBoxes.length; i += 1) {
-      for (let j = i + 1; j < allBoxes.length; j += 1) {
-        expect(
-          boxesOverlap(allBoxes[i], allBoxes[j]),
-          `${viewport.name}: "${allBoxes[i].label}" overlaps "${allBoxes[j].label}"`,
-        ).toBe(false);
-      }
-    }
-  }
-});
-
-test("AC3: each new animal can be filled, sent, and arrives on the display with its own motion", async ({
-  context,
-  page: displayPage,
-}) => {
+test(
+  "AC3: each new animal can be filled, sent, and arrives on the display with its own motion",
+  { tag: "@show" },
+  async ({ context, page: displayPage }) => {
   test.setTimeout(patient(60_000));
 
   const colorPage = await context.newPage();

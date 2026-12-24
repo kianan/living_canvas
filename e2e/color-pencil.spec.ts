@@ -511,9 +511,10 @@ test("AC5: touch of 100 px width paints and fills nothing; the same touch at 30 
   await expect(undoButton).toBeEnabled();
 });
 
-test("touches are ignored right after a Pencil stroke and work again after 1 second", async ({
-  page,
-}) => {
+test(
+  "touches are ignored right after a Pencil stroke and work again after 1 second",
+  { tag: "@show" },
+  async ({ page }) => {
   await page.goto(TEST_COLOR_URL);
   await expect(page.getByTestId("canvas")).toBeVisible();
 
