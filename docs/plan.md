@@ -99,7 +99,8 @@ Goal: every animal has a name, and the tank looks after itself all evening.
 | tank-09 🤖 | Nine big swimmers: blue whale, whale shark, hammerhead, manta ray, dolphin, giant jellyfish, blacktip shark, mola mola, tuna | tank-08 |
 | tank-10 🤖 | Visitor numbers with Vercel Analytics | — |
 | tank-11 🤖 | A goodbye that fits the animal | tank-09 |
-| tank-12 🤖 | A reliable test for the wagging tail | — |
+| tank-12 💤 | A reliable test for the wagging tail (parked: becomes on demand with tank-13) | tank-13 |
+| tank-13 🤖🧑 | Two groups of tests: always, and on demand | — |
 
 **Tank Keeper demo:** name a turtle, watch it swim with its name, and find a fresh tank an hour later.
 
