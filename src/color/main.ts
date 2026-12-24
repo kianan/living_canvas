@@ -253,6 +253,7 @@ async function initColorPage(
         name: fishChooser.getCurrentName(),
       }),
       workspace,
+      sentMessages: theme.sentMessages,
       onLockChange: (locked) => {
         toolbar?.syncState(locked);
         fishChooser.syncLocked(locked);

@@ -63,5 +63,31 @@
     "mola-mola": "Mola mola",
     "tuna": "Tuna"
   },
+  "sentMessages": {
+    "fish-puffer": "Your pufferfish is swimming! 🐡",
+    "fish-angel": "Your angelfish is swimming! 🐠",
+    "fish-shark": "Your shark is swimming! 🦈",
+    "turtle": "Your sea turtle is swimming! 🐢",
+    "jellyfish": "Your jellyfish is floating! 🫧",
+    "octopus": "Your octopus is swimming! 🐙",
+    "seahorse": "Your seahorse is bobbing! 🌊",
+    "crab": "Your crab is walking! 🦀",
+    "clownfish": "Your clownfish is swimming! 🐠",
+    "boxfish": "Your boxfish is swimming! 📦",
+    "parrotfish": "Your parrotfish is swimming! 🐠",
+    "cuttlefish": "Your cuttlefish is gliding! 🦑",
+    "leaf-sheep": "Your leaf sheep is crawling! 🍃",
+    "sea-bunny": "Your sea bunny is crawling! 🐰",
+    "garden-eels": "Your garden eels are waving! 👋",
+    "blue-whale": "Your blue whale is swimming! 🐋",
+    "whale-shark": "Your whale shark is swimming! 🦈",
+    "hammerhead": "Your hammerhead is swimming! 🦈",
+    "manta-ray": "Your manta ray is flying! 🌊",
+    "dolphin": "Your dolphin is swimming! 🐬",
+    "giant-jellyfish": "Your giant jellyfish is floating! 🫧",
+    "blacktip-shark": "Your blacktip shark is swimming! 🦈",
+    "mola-mola": "Your mola mola is gliding! 🌊",
+    "tuna": "Your tuna is swimming! 🐟"
+  },
   "scenery": ["rays", "floor", "seaweed", "bubbles"]
 }

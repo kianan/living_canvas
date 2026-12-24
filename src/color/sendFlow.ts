@@ -2,9 +2,9 @@ import { cleanName } from "../shared/animalName";
 import { getTransport } from "../shared/transport";
 import type { ColoringCanvas } from "./canvas/ColoringCanvas";
 import { createBubbleIcon, createSendIcon } from "./icons";
+import { resolveSentMessage } from "./sentMessage";
 
 const SEND_BUTTON_TEXT = "Send to aquarium";
-const SENT_MESSAGE_TEXT = "Your fish is swimming! 🐟";
 const COLOR_ANOTHER_TEXT = "Color another";
 const SEND_ERROR_TEXT = "Oops, try again";
 const GOODBYE_REDUCED_DURATION_MS = 2_500;
@@ -24,6 +24,7 @@ export interface SendFlowOptions {
   readonly sessionId: string;
   readonly getFishInfo: () => CurrentFishInfo;
   readonly workspace: HTMLElement;
+  readonly sentMessages?: Readonly<Record<string, string>>;
   readonly onLockChange: (locked: boolean) => void;
   readonly onBeforeSend?: (info: CurrentFishInfo) => Promise<void> | void;
   readonly onSent?: (info: CurrentFishInfo) => Promise<void> | void;
@@ -42,6 +43,7 @@ export function createSendFlow({
   sessionId,
   getFishInfo,
   workspace,
+  sentMessages,
   onLockChange,
   onBeforeSend,
   onSent,
@@ -112,7 +114,11 @@ export function createSendFlow({
     }
   };
 
-  const showSentOverlay = (exportedPng: Blob, sentName?: string): void => {
+  const showSentOverlay = (
+    exportedPng: Blob,
+    sentTemplateId: string,
+    sentName?: string,
+  ): void => {
     cleanupGoodbye?.();
     cleanupGoodbye = null;
     activeSentOverlay?.remove();
@@ -162,7 +168,7 @@ export function createSendFlow({
     const message = document.createElement("p");
     message.className = "sent-message";
     message.dataset.testid = "sent";
-    message.textContent = SENT_MESSAGE_TEXT;
+    message.textContent = resolveSentMessage(sentTemplateId, sentMessages);
 
     const colorAnotherButton = document.createElement("button");
     colorAnotherButton.type = "button";
@@ -259,7 +265,7 @@ export function createSendFlow({
     lastSentTemplateId = templateId;
     sendState = "sent";
     updateControls();
-    showSentOverlay(png, cleanedName);
+    showSentOverlay(png, templateId, cleanedName);
   };
 
   sendButton.addEventListener("click", () => {

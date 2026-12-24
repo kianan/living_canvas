@@ -32,6 +32,8 @@ export const themeManifestSchema = z.object({
   names: z.record(idSchema, z.string().min(1)).optional(),
   /** Shown while coloring, for templates whose chooser card is only called "Fish N". */
   species: z.record(idSchema, z.string().min(1)).optional(),
+  /** What the coloring page says after an animal was sent; the default is used without an entry. */
+  sentMessages: z.record(idSchema, z.string().min(1)).optional(),
   look: displayLookSchema.optional(),
   scenery: z.array(z.string()).optional(),
 });
