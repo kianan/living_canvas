@@ -6,7 +6,7 @@ start, so they reflect what we learned.
 
 Legend: 🤖 agent ticket · 🧑 needs you (accounts, devices, decisions)
 
-Phases have names, in this order: Foundation, First Fish, Going Online, Little Hands, Living Aquarium, **Tank Keeper**, New Worlds,
+Phases have names, in this order: Foundation, First Fish, Going Online, Little Hands, Living Aquarium, **Tank Keeper**, Membership, New Worlds,
 Finishing Touches. Finished tickets keep their old codes (P0 to P4 are the first five phases), because commits and branches use them.
 New tickets start with a short word for their phase, such as `tank-01`.
 
@@ -103,6 +103,24 @@ Goal: every animal has a name, and the tank looks after itself all evening.
 | tank-13 ✅ | Gating tests, and non-gating ones that only leave a record | — |
 
 **Tank Keeper demo:** name a turtle, watch it swim with its name, and find a fresh tank an hour later.
+
+## Membership
+Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and gets more animals. Design: [`membership.md`](membership.md).
+
+| Ticket | Title | Depends |
+|---|---|---|
+| member-01 🧑 | Google sign-in for the project | — |
+| member-02 🤖 | Plans and tanks in the database | — |
+| member-03 🤖 | Sign in on the big screen | member-01, member-02 |
+| member-04 🤖 | My aquariums | member-03 |
+| member-05 🧑🤖 | Protect the aquariums from before | member-02 |
+| member-06 🤖 | As many animals as the plan allows | member-04, member-05 |
+| member-07 🤖 | The types that belong to the plan | member-04, member-05 |
+| member-08 🤖 | Premium: how many animals? | member-06 |
+| member-09 🤖🧑 | Privacy page, and deleting my data | member-04 |
+| member-10 🧑 | Switch the limits on, and try it | all |
+
+**Membership demo:** a guest's sixth fish makes the first one leave; after signing in, ten fit, and the same aquarium opens on another screen.
 
 ## New Worlds  *(outline)*
 Theme registry, theme switch on the display, admin hotkeys, a second theme (sky / birds).

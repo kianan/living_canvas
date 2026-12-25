@@ -23,7 +23,7 @@ Display /display ◀── "look now" ── Realtime;  then, on load and on a t
 - **Hosting:** Vercel — static pages + theme files, plus API routes:
   `POST /api/drawings` (validate, store, broadcast), `GET /api/drawings` (list a tank),
   `/api/cleanup`, which deletes drawings older than 48 h. **Its daily cron is paused** (a child's aquarium must stay); see README.
-- **Supabase:** Storage (PNGs, **private bucket**, 24 h signed URLs) + Realtime **Broadcast** (notices). **No database tables.**
+- **Supabase:** Storage (PNGs, **private bucket**, 24 h signed URLs) + Realtime **Broadcast** (notices). No database tables yet; the Membership phase adds a few (`docs/membership.md`).
   Broadcast messages carry only an id and are never trusted: anyone with the public key can send one.
   The display also polls, so a lost message only delays a fish.
   Service key lives only in Vercel env vars, never in the browser.
