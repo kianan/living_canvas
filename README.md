@@ -47,7 +47,14 @@ Once deployed, verify the live site with:
 npm run check:live -- https://<your-deployment-url>
 ```
 
-Drawings are stored temporarily in a private bucket and automatically deleted after about two days.
+Drawings are stored in a private bucket and stay there. A tank keeps its newest 100.
+
+### Daily cleanup (paused since 2026-12-25)
+`/api/cleanup` deletes every drawing older than 48 hours, in all tanks. It no longer runs by itself. To switch it on again, add this to `vercel.json`, change
+the test in `server/apiCleanup.test.ts`, and push. **The first run then deletes everything older than 48 hours.**
+```json
+"crons": [{ "path": "/api/cleanup", "schedule": "0 19 * * *" }]
+```
 
 Production deployments use Vercel Web Analytics to count page visits to `/`, `/color/`, and `/display/`. No cookies, names, drawings, tank IDs (`?s=` query parameters and hashes are stripped before anything is sent), or custom events are collected, and analytics stay off in local development, preview deployments, and tests. View visitor counts in Vercel → project → Analytics.
 

@@ -406,50 +406,12 @@ describe("api/cleanup GET entry point", () => {
 });
 
 describe("vercel.json cron configuration", () => {
-  it("defines exactly one daily cron whose path matches a file in api/", () => {
-    const vercelJsonPath = path.join(ROOT_DIR, "vercel.json");
-    const raw = fs.readFileSync(vercelJsonPath, "utf8");
-    const config = JSON.parse(raw) as {
-      crons?: Array<{ path?: unknown; schedule?: unknown }>;
-    };
-
-    expect(Array.isArray(config.crons)).toBe(true);
-    expect(config.crons).toHaveLength(1);
-
-    const cron = config.crons?.[0];
-    expect(cron).toBeDefined();
-    expect(typeof cron?.schedule).toBe("string");
-    expect(typeof cron?.path).toBe("string");
-
-    const schedule = cron?.schedule as string;
-    const fields = schedule.trim().split(/\s+/);
-    expect(fields).toHaveLength(5);
-
-    const [minute, hour, dayOfMonth, month, dayOfWeek] = fields;
-    expect(minute).toMatch(/^\d+$/);
-    expect(Number(minute)).toBeGreaterThanOrEqual(0);
-    expect(Number(minute)).toBeLessThanOrEqual(59);
-    expect(hour).toMatch(/^\d+$/);
-    expect(Number(hour)).toBeGreaterThanOrEqual(0);
-    expect(Number(hour)).toBeLessThanOrEqual(23);
-    expect(dayOfMonth).toBe("*");
-    expect(month).toBe("*");
-    expect(dayOfWeek).toBe("*");
-    expect(schedule).toBe("0 19 * * *");
-
-    const cronPath = cron?.path as string;
-    expect(cronPath.startsWith("/api/")).toBe(true);
-    const relativeApiPath = cronPath.split("?", 1)[0].replace(/^\/+/, "");
-    const matchingFiles = [
-      path.join(ROOT_DIR, `${relativeApiPath}.ts`),
-      path.join(ROOT_DIR, `${relativeApiPath}.js`),
-      path.join(ROOT_DIR, `${relativeApiPath}.mjs`),
-    ];
-    expect(
-      matchingFiles.some(
-        (candidate) =>
-          fs.existsSync(candidate) && fs.statSync(candidate).isFile(),
-      ),
-    ).toBe(true);
+  // Paused on 2026-12-25: a child's aquarium must not disappear overnight.
+  // README ("Daily cleanup") says how to switch it on again.
+  it("runs no daily cleanup", () => {
+    const config = JSON.parse(
+      fs.readFileSync(path.join(ROOT_DIR, "vercel.json"), "utf8"),
+    ) as { crons?: unknown[] };
+    expect(config.crons ?? []).toEqual([]);
   });
 });

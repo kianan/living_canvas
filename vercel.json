@@ -1,11 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "regions": ["sin1"],
-  "crons": [
-    {
-      "path": "/api/cleanup",
-      "schedule": "0 19 * * *"
-    }
-  ]
+  "regions": ["sin1"]
 }

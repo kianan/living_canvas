@@ -22,7 +22,7 @@ Display /display ◀── "look now" ── Realtime;  then, on load and on a t
 - **Language / build:** TypeScript, Vite multi-page app (`/color`, `/display`).
 - **Hosting:** Vercel — static pages + theme files, plus API routes:
   `POST /api/drawings` (validate, store, broadcast), `GET /api/drawings` (list a tank),
-  a daily cron that deletes tanks older than 24–48 h.
+  `/api/cleanup`, which deletes drawings older than 48 h. **Its daily cron is paused** (a child's aquarium must stay); see README.
 - **Supabase:** Storage (PNGs, **private bucket**, 24 h signed URLs) + Realtime **Broadcast** (notices). **No database tables.**
   Broadcast messages carry only an id and are never trusted: anyone with the public key can send one.
   The display also polls, so a lost message only delays a fish.
@@ -49,7 +49,7 @@ Display /display ◀── "look now" ── Realtime;  then, on load and on a t
   file name, `<uuid>.<template>.<name as base64url>.png`. A tank keeps 100 drawings; the server deletes its oldest to fit a new one.
 
 ## Trade-offs accepted
-- Needs internet. Drawings sit in Supabase up to 48 h. Free Supabase projects may pause
+- Needs internet. Drawings stay in Supabase while the daily cleanup is paused. Free Supabase projects may pause
   after ~a week of no use.
 
 ## How we build
