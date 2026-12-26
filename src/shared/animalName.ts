@@ -1,4 +1,4 @@
-import { isBlockedName } from "./blockedNames";
+import { isBlockedName } from "./blockedNames.js";
 
 export const MAX_ANIMAL_NAME_CHARS = 12;
 export const MAX_ANIMAL_NAME_BYTES = 48;
