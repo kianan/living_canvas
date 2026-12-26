@@ -1,3 +1,5 @@
+import { isBlockedName } from "./blockedNames";
+
 export const MAX_ANIMAL_NAME_CHARS = 12;
 export const MAX_ANIMAL_NAME_BYTES = 48;
 
@@ -168,5 +170,8 @@ export function cleanName(
   }
 
   const finalName = result.trim();
-  return finalName.length > 0 ? finalName : undefined;
+  if (finalName.length === 0 || isBlockedName(finalName)) {
+    return undefined;
+  }
+  return finalName;
 }
