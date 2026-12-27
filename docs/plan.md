@@ -99,7 +99,7 @@ Goal: every animal has a name, and the tank looks after itself all evening.
 | tank-09 🤖 | Nine big swimmers: blue whale, whale shark, hammerhead, manta ray, dolphin, giant jellyfish, blacktip shark, mola mola, tuna | tank-08 |
 | tank-10 🤖 | Visitor numbers with Vercel Analytics | — |
 | tank-11 🤖 | A goodbye that fits the animal | tank-09 |
-| tank-12 🤖 | A reliable test for the wagging tail (non-gating) | tank-13 |
+| tank-12 ✅ | A reliable test for the wagging tail (non-gating) | tank-13 |
 | tank-13 ✅ | Gating tests, and non-gating ones that only leave a record | — |
 | tank-14 ✅ | No rude names on the big screen (first ticket by the local model) | tank-03 |
 
@@ -129,7 +129,7 @@ Goal: the same animals, eight places to live: blue lagoon (as today), coral reef
 | Ticket | Title | Depends |
 |---|---|---|
 | back-01 🤖 | Choose a backdrop: the button, the key `B`, and painted pictures | finish-07 |
-| back-02 🧑🤖 | Paint the seven pictures; the user picks | — |
+| back-02 🧑🤖 | Paint the seven pictures; the user picks (**painted, picked and saved**; the `theme.json` entries and the unit test follow after back-01) | — |
 | back-03 🤖 | A little life in the pictures: snow, stars, warm lights | back-01, back-02 |
 | back-04 🧑 | Which one do the children like? | back-03 |
 
