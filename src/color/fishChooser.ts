@@ -9,7 +9,9 @@ import {
   createChangeFishIcon,
   createCheckIcon,
   createCloseIcon,
+  createDiceIcon,
 } from "./icons";
+import { pickSurprise } from "./surprise";
 import { loadTemplateSvg } from "./template";
 
 export interface LoadedTemplate {
@@ -325,6 +327,20 @@ export function createFishChooser({
     const bar = document.createElement("div");
     bar.className = "fish-chooser-bar";
 
+    const surpriseButton = document.createElement("button");
+    surpriseButton.type = "button";
+    surpriseButton.className = "fish-chooser-surprise";
+    surpriseButton.dataset.testid = "surprise-me";
+    surpriseButton.append(createDiceIcon(), "Surprise me");
+    surpriseButton.addEventListener("click", () => {
+      const id = pickSurprise(
+        templates.map((template) => template.id),
+        currentTemplateId,
+      );
+      if (id !== null) void switchToTemplate(id);
+    });
+    bar.append(surpriseButton);
+
     const closeButton = document.createElement("button");
     closeButton.type = "button";
     closeButton.className = "fish-chooser-close";
@@ -342,7 +358,7 @@ export function createFishChooser({
       String(chooserGridSize(templates.length)),
     );
 
-    const focusables: HTMLButtonElement[] = [closeButton];
+    const focusables: HTMLButtonElement[] = [surpriseButton, closeButton];
     let currentCardButton: HTMLButtonElement | null = null;
 
     for (let i = 0; i < templates.length; i += 1) {

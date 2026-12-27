@@ -207,6 +207,24 @@ export function createChangeFishIcon(): SVGSVGElement {
   return svg;
 }
 
+export function createDiceIcon(): SVGSVGElement {
+  const svg = createIconRoot("btn-icon dice-icon");
+  appendPath(
+    svg,
+    "M6 2h12a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4Z",
+    {
+      stroke: "currentColor",
+      "stroke-width": "2",
+    },
+  );
+  appendPath(svg, "M7 7h0M17 7h0M12 12h0M7 17h0M17 17h0", {
+    stroke: "currentColor",
+    "stroke-width": "3",
+    "stroke-linecap": "round",
+  });
+  return svg;
+}
+
 export function createCloseIcon(): SVGSVGElement {
   const svg = createIconRoot("btn-icon close-icon");
   const strokeAttrs = {

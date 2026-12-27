@@ -701,10 +701,10 @@ test("AC6: modal dialog blocks background, Escape closes and returns focus, and 
     ).toBeLessThanOrEqual(0);
 
     const dialogButtons = dialog.getByRole("button");
-    await expect(dialogButtons).toHaveCount(26); // Close + 25 fish cards
+    await expect(dialogButtons).toHaveCount(27); // Surprise me + Close + 25 fish cards
 
     const boxes: Box[] = [];
-    for (let i = 0; i < 26; i += 1) {
+    for (let i = 0; i < 27; i += 1) {
       const btn = dialogButtons.nth(i);
       const box = await btn.boundingBox();
       const label = (await btn.getAttribute("aria-label")) ?? `btn-${i}`;
