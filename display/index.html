@@ -26,10 +26,11 @@
     <script>
       try {
         const saved = JSON.parse(localStorage.getItem("lc.backdrop") || "null");
-        const hex = /^#(?:[a-f0-9]{3}|[a-f0-9]{6})$/i;
-        if (hex.test(saved?.top) && hex.test(saved?.bottom)) {
-          document.documentElement.style.setProperty("--water-top", saved.top);
-          document.documentElement.style.setProperty("--water-bottom", saved.bottom);
+        const colors = __BACKDROP_COLORS__;
+        const choice = colors.find((item) => item.id === saved?.id) ?? colors[0];
+        if (choice) {
+          document.documentElement.style.setProperty("--water-top", choice.top);
+          document.documentElement.style.setProperty("--water-bottom", choice.bottom);
         }
       } catch {
         // The manifest supplies the default colors.

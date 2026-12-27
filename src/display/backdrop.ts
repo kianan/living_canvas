@@ -28,11 +28,10 @@ export function readBackdrop(
 
 export function saveBackdrop(
   storage: SessionStorage,
-  { id, top, bottom }: Backdrop,
+  { id }: Backdrop,
 ): void {
   try {
-    // Cache the gradient for first paint, before the manifest arrives.
-    storage.setItem("lc.backdrop", JSON.stringify({ id, top, bottom }));
+    storage.setItem("lc.backdrop", JSON.stringify({ id }));
   } catch {
     // The choice still works for this visit.
   }
