@@ -12,6 +12,7 @@ import {
   parseHexRgb,
   type WaterPalette,
   FLOOR_MAX_HEIGHT_FRACTION,
+  KNOWN_SCENERY,
   resolveSceneryList,
   type SceneryName,
   type WaterEffect,
@@ -20,6 +21,7 @@ import {
 
 // A backdrop can be revisited many times, including on context restoration.
 const warnedEffects = new Set<string>();
+const waterLayers = new Set<SceneryName>(KNOWN_SCENERY);
 
 function warnOnce(message: string): void {
   if (warnedEffects.has(message)) return;
@@ -171,7 +173,8 @@ export class WaterScenery {
   getInfo() {
     const coverage = this.seaweedEffect?.getCoverage() ?? null;
     return {
-      active: [...this.activeNames],
+      active: this.activeNames.filter((name) => waterLayers.has(name)),
+      effects: this.effects.map((effect) => effect.name),
       floorTopFraction: this.hasFloorEffect
         ? 1 - FLOOR_MAX_HEIGHT_FRACTION
         : null,

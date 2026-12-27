@@ -36,7 +36,7 @@ async function cycle(page: Page) {
     );
     await rendered(page);
     const info = await page.evaluate(() => window.__lc!.display!.sceneryInfo());
-    expect(info.active, item.id).toEqual(item.scenery);
+    expect(info.effects, item.id).toEqual(item.scenery);
   }
 }
 
