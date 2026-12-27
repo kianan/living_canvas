@@ -54,7 +54,11 @@ Display /display ◀── "look now" ── Realtime;  then, on load and on a t
 
 ## How we build
 - Phased plan and tickets: `docs/plan.md`, one file per ticket in `docs/tickets/`.
-- Builder: `agy` with `gemini-4-neon-high`. Tester: `agy` with `gemini-4-neon-medium`.
+- Build with the factory (`~/Project/system/agent-stack/factory/factory`, guide: its `README.md`), in the background.
+  **Default for now: Muse Glimmer, local and free** (~30 min per small ticket; tmux session `omlx` must be running):
+  `FACTORY_ENGINE=local ~/Project/system/agent-stack/factory/factory build . docs/tickets/<id>.md`
+  Faster, uses the agy allowance, only when the user asks: the same command without `FACTORY_ENGINE=local`
+  (builder `agy` with `gemini-4-neon-high`, tester `gemini-4-neon-medium`).
   Claude writes tickets and reviews; the user merges. Rules for agents: `AGENTS.md`.
 
 ## Open questions
