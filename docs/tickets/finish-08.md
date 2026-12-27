@@ -1,4 +1,4 @@
-# finish-08 — Choose a background   🤖
+# finish-08 — Choose a background   (replaced by the Backdrops phase, `back-01`; don't build)
 
 **Goal:** the family picks the sea their animals live in, and can change it at any time.
 

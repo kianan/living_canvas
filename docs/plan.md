@@ -6,7 +6,7 @@ start, so they reflect what we learned.
 
 Legend: 🤖 agent ticket · 🧑 needs you (accounts, devices, decisions)
 
-Phases have names, in this order: Foundation, First Fish, Going Online, Little Hands, Living Aquarium, **Tank Keeper**, Membership, New Worlds,
+Phases have names, in this order: Foundation, First Fish, Going Online, Little Hands, Living Aquarium, **Tank Keeper**, Membership, Backdrops, New Worlds,
 Finishing Touches. Finished tickets keep their old codes (P0 to P4 are the first five phases), because commits and branches use them.
 New tickets start with a short word for their phase, such as `tank-01`.
 
@@ -123,6 +123,20 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 
 **Membership demo:** a guest's sixth fish makes the first one leave; after signing in, ten fit, and the same aquarium opens on another screen.
 
+## Backdrops
+Goal: the same animals, five places to live. The lagoon stays as it is; every other backdrop gets its own decorations, drawn in code.
+
+| Ticket | Title | Depends |
+|---|---|---|
+| back-01 🤖 | Choose a backdrop: the button, the key `B`, and the colors of all five | finish-07 |
+| back-02 🤖 | Coral reef | back-01 |
+| back-03 🤖 | Sunken ship | back-01 |
+| back-04 🤖 | Icy sea | back-01 |
+| back-05 🤖 | Outer space | back-01 |
+| back-06 🧑 | Which one do the children like? | back-02 to back-05 |
+
+**Backdrops demo:** press `B` with a full aquarium: lagoon, reef, ship, ice, space, and nobody stops swimming.
+
 ## New Worlds  *(outline)*
 Theme registry, theme switch on the display, admin hotkeys, a second theme (sky / birds).
 
@@ -138,7 +152,7 @@ Goal: small comforts for the family. The tickets don't depend on each other, exc
 | finish-05 🤖 | A photo of the aquarium | finish-01 |
 | finish-06 ✅ | Open an aquarium by its link | finish-01 |
 | finish-07 ✅🧑 | Full screen with one tap (works on the Samsung projector?) | — |
-| finish-08 🤖 | Choose a background: lagoon, coral reef, kelp forest, deep sea, sunset, icy sea | finish-07 |
+| ~~finish-08~~ | Choose a background: replaced by Backdrops, back-01 | — |
 
 Left out of the old outline: the admin panel (the settings menu does that) and the art direction pass (needs the user's eyes on the projector).
 
