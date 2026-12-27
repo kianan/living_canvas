@@ -101,6 +101,7 @@ Goal: every animal has a name, and the tank looks after itself all evening.
 | tank-11 🤖 | A goodbye that fits the animal | tank-09 |
 | tank-12 💤 | A reliable test for the wagging tail (parked: becomes non-gating with tank-13) | tank-13 |
 | tank-13 ✅ | Gating tests, and non-gating ones that only leave a record | — |
+| tank-14 ✅ | No rude names on the big screen (first ticket by the local model) | tank-03 |
 
 **Tank Keeper demo:** name a turtle, watch it swim with its name, and find a fresh tank an hour later.
 
@@ -125,8 +126,20 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 ## New Worlds  *(outline)*
 Theme registry, theme switch on the display, admin hotkeys, a second theme (sky / birds).
 
-## Finishing Touches  *(outline)*
-Add-to-Home-Screen app mode, admin panel, gallery download, art direction pass.
+## Finishing Touches
+Goal: small comforts for the family. The tickets don't depend on each other, except where the menu gets fuller. Built before Membership, because they are small.
+
+| Ticket | Title | Depends |
+|---|---|---|
+| finish-01 🤖 | Protect this aquarium | — |
+| finish-02 🤖 | Surprise me | — |
+| finish-03 🤖 | Keep my picture | — |
+| finish-04 🤖🧑 | An icon on the home screen | — |
+| finish-05 🤖 | A photo of the aquarium | finish-01 |
+
+Left out of the old outline: the admin panel (the settings menu does that) and the art direction pass (needs the user's eyes on the projector).
+
+**Finishing Touches demo:** protect the aquarium, let the dice choose, keep the picture, and take a photo of everybody's animals.
 
 ## Workflow per ticket
 1. Branch `t/<ticket-id>` from `main`.
