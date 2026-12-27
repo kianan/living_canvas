@@ -14,6 +14,49 @@
       "scenery": ["rays", "floor", "seaweed", "bubbles"]
     },
     {
+      "id": "reef",
+      "name": "Coral reef",
+      "image": "reef.webp",
+      "top": "#2cc4bb",
+      "bottom": "#0f8089",
+      "scenery": ["rays", "bubbles"],
+      "palette": {
+        "rayColor": "#d8fff4",
+        "bubbleRim": "#e6fffa"
+      }
+    },
+    {
+      "id": "wreck",
+      "name": "Sunken ship",
+      "image": "wreck.webp",
+      "top": "#2b93c4",
+      "bottom": "#0a4f86",
+      "scenery": ["bubbles"],
+      "palette": {
+        "bubbleRim": "#d6efff"
+      }
+    },
+    {
+      "id": "ice",
+      "name": "Icy sea",
+      "image": "ice.webp",
+      "top": "#6fb0e0",
+      "bottom": "#174f96",
+      "scenery": ["rays", "bubbles"],
+      "palette": {
+        "rayColor": "#eaf8ff",
+        "bubbleRim": "#f0faff"
+      }
+    },
+    {
+      "id": "space",
+      "name": "Outer space",
+      "image": "space.webp",
+      "top": "#59408a",
+      "bottom": "#463a78",
+      "scenery": []
+    },
+    {
       "id": "candy",
       "name": "Candy sea",
       "image": "candy.webp",
@@ -21,6 +64,29 @@
       "bottom": "#b486bc",
       "scenery": ["rays", "bubbles"],
       "palette": { "rayColor": "#fff1d9", "bubbleRim": "#fff2fa" }
+    },
+    {
+      "id": "bowl",
+      "name": "Fish bowl",
+      "image": "bowl.webp",
+      "top": "#48a9a9",
+      "bottom": "#2f8a92",
+      "scenery": ["bubbles"],
+      "palette": {
+        "bubbleRim": "#eafffb"
+      }
+    },
+    {
+      "id": "sunset",
+      "name": "Sunset",
+      "image": "sunset.webp",
+      "top": "#d86e6c",
+      "bottom": "#4f3068",
+      "scenery": ["rays", "bubbles"],
+      "palette": {
+        "rayColor": "#ffd9b0",
+        "bubbleRim": "#ffe6dc"
+      }
     }
   ],
   "maxOnScreen": 40,

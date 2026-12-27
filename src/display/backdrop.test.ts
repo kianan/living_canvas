@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import aquarium from "../../public/themes/aquarium/theme.json";
 import { themeManifestSchema } from "../shared/types";
@@ -27,6 +28,25 @@ describe("backdrop manifest", () => {
     });
     expect(theme.scenery).toEqual(lagoon.scenery);
     expect(candy.image).toBe("candy.webp");
+  });
+  it("has eight backdrops, and every picture is there and small enough", () => {
+    expect(theme.backdrops!.map((item) => item.id)).toEqual([
+      "lagoon",
+      "reef",
+      "wreck",
+      "ice",
+      "space",
+      "candy",
+      "bowl",
+      "sunset",
+    ]);
+    for (const { image } of theme.backdrops!.slice(1)) {
+      const file = new URL(
+        `../../public/themes/aquarium/backdrops/${image}`,
+        import.meta.url,
+      );
+      expect(statSync(file).size, image).toBeLessThanOrEqual(250_000);
+    }
   });
   it("allows a legacy theme without a list", () => {
     const legacy = themeManifestSchema.parse({
