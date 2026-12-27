@@ -136,7 +136,7 @@ Goal: small comforts for the family. The tickets don't depend on each other, exc
 | finish-03 🤖 | Keep my picture | — |
 | finish-04 🤖🧑 | An icon on the home screen | — |
 | finish-05 🤖 | A photo of the aquarium | finish-01 |
-| finish-06 🤖 | Open an aquarium by its link | finish-01 |
+| finish-06 ✅ | Open an aquarium by its link | finish-01 |
 
 Left out of the old outline: the admin panel (the settings menu does that) and the art direction pass (needs the user's eyes on the projector).
 
