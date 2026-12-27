@@ -124,18 +124,16 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 **Membership demo:** a guest's sixth fish makes the first one leave; after signing in, ten fit, and the same aquarium opens on another screen.
 
 ## Backdrops
-Goal: the same animals, five places to live. The lagoon stays as it is; every other backdrop gets its own decorations, drawn in code.
+Goal: the same animals, eight places to live: blue lagoon (as today), coral reef, sunken ship, icy sea, outer space, candy sea, fish bowl, sunset. Each new one is a painted picture with a little movement.
 
 | Ticket | Title | Depends |
 |---|---|---|
-| back-01 🤖 | Choose a backdrop: the button, the key `B`, and the colors of all five | finish-07 |
-| back-02 🤖 | Coral reef | back-01 |
-| back-03 🤖 | Sunken ship | back-01 |
-| back-04 🤖 | Icy sea | back-01 |
-| back-05 🤖 | Outer space | back-01 |
-| back-06 🧑 | Which one do the children like? | back-02 to back-05 |
+| back-01 🤖 | Choose a backdrop: the button, the key `B`, and painted pictures | finish-07 |
+| back-02 🧑🤖 | Paint the seven pictures; the user picks | — |
+| back-03 🤖 | A little life in the pictures: snow, stars, warm lights | back-01, back-02 |
+| back-04 🧑 | Which one do the children like? | back-03 |
 
-**Backdrops demo:** press `B` with a full aquarium: lagoon, reef, ship, ice, space, and nobody stops swimming.
+**Backdrops demo:** press `B` with a full aquarium: from the lagoon to the candy sea to the moon, and nobody stops swimming.
 
 ## New Worlds  *(outline)*
 Theme registry, theme switch on the display, admin hotkeys, a second theme (sky / birds).
