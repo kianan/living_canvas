@@ -35,6 +35,23 @@ import { isTypingTarget } from "./settingsVisibility";
 import { DisplayTankSync } from "./tankSync";
 import { createWakeLockController } from "./wakeLock";
 
+const cloud = import.meta.env.VITE_TRANSPORT === "cloud";
+function takeCallback() {
+  if (!cloud) return null;
+  const params = new URLSearchParams(location.search);
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (
+    !["code", "state", "error"].some((key) => params.has(key) || hash.has(key))
+  )
+    return null;
+  history.replaceState(history.state, "", location.pathname);
+  return {
+    code: params.has("error") || hash.has("error") ? null : params.get("code"),
+    flowId: params.get("sb_flow_id") ?? undefined,
+  };
+}
+const callback = takeCallback();
+
 const page = getPageMeta("display");
 const app = document.querySelector<HTMLElement>("#app") ?? document.body;
 
@@ -309,7 +326,31 @@ const unsubscribeProtectSettings = protectSettingsStore.onChange((next) => {
   }
 });
 
+const account = cloud ? document.createElement("section") : undefined;
+let accountLoaded = false;
+let resetAccount: (() => void) | undefined;
+function loadAccount() {
+  if (!account || accountLoaded) return;
+  accountLoaded = true;
+  void import("./account")
+    .then(({ mountAccount }) => {
+      resetAccount = mountAccount(
+        account,
+        callback,
+        startNewTank,
+        () => protectSettingsStore.get().protect,
+      );
+    })
+    .catch(() => {
+      accountLoaded = false;
+      account.textContent = "Couldn't sign in. Try again.";
+    });
+}
+
 const settingsMenu = createDisplaySettingsMenu({
+  account,
+  onOpen: loadAccount,
+  onClose: () => resetAccount?.(),
   container: document.body,
   settings: settingsStore,
   showQrSettings: showQrSettingsStore,
@@ -414,6 +455,14 @@ function resolveInitialSessionId(): string {
 }
 
 void applySession(resolveInitialSessionId());
+if (callback) settingsMenu.open();
+else if (cloud) {
+  try {
+    if (storage.getItem("lc.auth")) loadAccount();
+  } catch {
+    // The menu can still open when storage is blocked.
+  }
+}
 
 const handleKeyDown = (event: KeyboardEvent): void => {
   if (event.key === "Escape" && settingsMenu.isOpen()) {

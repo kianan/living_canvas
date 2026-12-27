@@ -227,8 +227,8 @@ html.qr-hidden .qr-card {
   display: none;
 }
 
-/* Laptop-height screens: beside the QR card instead of above it, so everything fits without scrolling. */
-@media (max-height: 920px) and (min-width: 900px) {
+/* Laptops and 1080p projectors: beside the QR card instead of above it, so everything fits without scrolling. */
+@media (max-height: 1200px) and (min-width: 900px) {
   .settings-menu {
     right: 236px;
     max-height: calc(100vh - 92px);
@@ -568,4 +568,19 @@ html.cursor-hidden *,
 body.cursor-hidden,
 body.cursor-hidden * {
   cursor: none !important;
+}
+
+.settings-menu > * {
+  flex-shrink: 0;
+}
+
+.settings-account {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.settings-account h3 {
+  margin: 0;
 }

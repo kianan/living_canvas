@@ -38,6 +38,9 @@ export interface DisplaySettingsMenuOptions {
   readonly showQrSettings?: ShowQrSettingsStore;
   readonly protectSettings?: ProtectSettingsStore;
   readonly staySettings?: AnimalsStaySettingsStore;
+  readonly account?: HTMLElement;
+  readonly onOpen?: () => void;
+  readonly onClose?: () => void;
   readonly onClearAllAnimals?: () => void;
   readonly revealDurationMs?: number;
   readonly clearConfirmDurationMs?: number;
@@ -375,6 +378,7 @@ export function createDisplaySettingsMenu(
     stayField,
     actionsSection,
   );
+  if (options.account) header.after(options.account);
   container.append(gearButton, menu);
 
   const resetClearConfirm = (): void => {
@@ -512,6 +516,7 @@ export function createDisplaySettingsMenu(
     syncGearVisibility();
 
     menu.hidden = false;
+    options.onOpen?.();
     gearButton.setAttribute("aria-expanded", "true");
     closeButton.focus();
   };
@@ -537,6 +542,7 @@ export function createDisplaySettingsMenu(
     syncGearVisibility();
 
     menu.hidden = true;
+    options.onClose?.();
     gearButton.setAttribute("aria-expanded", "false");
 
     const canRestoreFocus =
