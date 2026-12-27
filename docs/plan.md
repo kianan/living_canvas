@@ -120,7 +120,7 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 | member-08 🤖 | Premium: how many animals? | member-06 |
 | member-09 🤖🧑 | Privacy page, and deleting my data | member-04 |
 | member-10 🧑 | Switch the limits on, and try it | all |
-| member-11 🤖 | Hide "Sign in with Google" for now | member-03 |
+| member-11 ✅ | Hide "Sign in with Google" for now | member-03 |
 | member-12 🧑🤖 | Show it again, once Google shows the app's name | member-09, member-11 |
 
 **Membership demo:** a guest's sixth fish makes the first one leave; after signing in, ten fit, and the same aquarium opens on another screen.
