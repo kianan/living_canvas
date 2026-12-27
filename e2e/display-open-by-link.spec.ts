@@ -119,8 +119,8 @@ test("opening a display by link shows that aquarium, strips s, and keeps test=1"
     /^data:image\/png;base64,/,
   );
   await expectUrlHasNoSessionParamAndKeepsTest(secondPage);
-  await expect(
-    secondPage.evaluate(() => window.localStorage.getItem("lc.sessionId")),
+  expect(
+    await secondPage.evaluate(() => window.localStorage.getItem("lc.sessionId")),
   ).toBe(aquariumA);
 
   await secondPage.close();
@@ -225,8 +225,8 @@ test("a protected screen keeps its own aquarium when opened by another link", as
     `${origin}/color/?s=${aquariumB}`,
   );
   await expectUrlHasNoSessionParamAndKeepsTest(secondPage);
-  await expect(
-    secondPage.evaluate(() => window.localStorage.getItem("lc.sessionId")),
+  expect(
+    await secondPage.evaluate(() => window.localStorage.getItem("lc.sessionId")),
   ).toBe(aquariumB);
 
   await secondPage.close();
