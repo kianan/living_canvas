@@ -111,7 +111,7 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 | Ticket | Title | Depends |
 |---|---|---|
 | member-01 ✅ | Google sign-in for the project | — |
-| member-02 🤖 | Plans and tanks in the database | — |
+| member-02 ✅ | Plans and tanks in the database | — |
 | member-03 🤖 | Sign in on the big screen | member-01, member-02 |
 | member-04 🤖 | My aquariums | member-03 |
 | member-05 🧑🤖 | Protect the aquariums from before | member-02 |
