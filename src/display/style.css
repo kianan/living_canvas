@@ -212,8 +212,8 @@ html.qr-hidden .qr-card {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 18px 20px 20px;
+  gap: 12px;
+  padding: 14px 20px 16px;
   border-radius: 18px;
   background: rgba(7, 26, 52, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -251,10 +251,10 @@ html.qr-hidden .qr-card {
 }
 
 .settings-close-button {
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  min-height: 44px;
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  min-height: 48px;
   padding: 0;
   display: flex;
   align-items: center;
@@ -392,8 +392,9 @@ html.qr-hidden .qr-card {
   gap: 8px;
 }
 
-.settings-stay-option {
-  min-height: 46px;
+.settings-stay-option,
+.settings-fullscreen-button {
+  min-height: 48px;
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.24);
@@ -415,7 +416,8 @@ html.qr-hidden .qr-card {
   grid-column: 1 / -1;
 }
 
-.settings-stay-option:hover {
+.settings-stay-option:hover,
+.settings-fullscreen-button:hover {
   background: rgba(255, 255, 255, 0.16);
 }
 
@@ -425,12 +427,16 @@ html.qr-hidden .qr-card {
   color: #ffffff;
 }
 
-.settings-stay-option:focus-visible {
+.settings-stay-option:focus-visible,
+.settings-fullscreen-button:focus-visible {
   outline: 3px solid #7dd3fc;
   outline-offset: 2px;
 }
 
 .settings-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   padding-top: 12px;
   border-top: 1px solid rgba(255, 255, 255, 0.16);
 }
@@ -491,6 +497,7 @@ html.qr-hidden .qr-card {
   .settings-switch-track,
   .settings-switch-thumb,
   .settings-stay-option,
+  .settings-fullscreen-button,
   .settings-danger-button {
     transition: none;
   }

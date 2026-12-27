@@ -33,10 +33,15 @@ export interface PointerDocumentLike {
 }
 
 export interface FullscreenDocumentLike {
-  readonly fullscreenElement: Element | null;
+  readonly fullscreenEnabled?: boolean;
+  readonly fullscreenElement?: Element | null;
+  readonly webkitFullscreenEnabled?: boolean;
+  readonly webkitFullscreenElement?: Element | null;
   exitFullscreen?: () => Promise<void>;
+  webkitExitFullscreen?: () => void | Promise<void>;
   readonly documentElement: {
     requestFullscreen?: () => Promise<void>;
+    webkitRequestFullscreen?: () => void | Promise<void>;
   } | null;
 }
 
@@ -140,23 +145,26 @@ export function createPointerHider(
   };
 }
 
+export function isFullscreen(doc: FullscreenDocumentLike): boolean {
+  return Boolean(doc.fullscreenElement ?? doc.webkitFullscreenElement);
+}
+
 /**
- * Toggles document full screen (`F` shortcut on the display).
+ * Toggles document full screen from Settings or the `F` shortcut.
  * Missing API or rejected requests (e.g. headless / iPad) are ignored silently.
  */
 export async function toggleFullscreen(
   doc: FullscreenDocumentLike = document,
 ): Promise<void> {
   try {
-    if (doc.fullscreenElement) {
-      if (typeof doc.exitFullscreen === "function") {
-        await doc.exitFullscreen();
-      }
-    } else if (
-      doc.documentElement &&
-      typeof doc.documentElement.requestFullscreen === "function"
-    ) {
-      await doc.documentElement.requestFullscreen();
+    if (isFullscreen(doc)) {
+      const exitFullscreen = doc.exitFullscreen ?? doc.webkitExitFullscreen;
+      await exitFullscreen?.call(doc);
+    } else {
+      const root = doc.documentElement;
+      const requestFullscreen =
+        root?.requestFullscreen ?? root?.webkitRequestFullscreen;
+      await requestFullscreen?.call(root);
     }
   } catch {
     // Fullscreen may be refused or unsupported on this device; ignore silently.

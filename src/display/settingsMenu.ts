@@ -1,3 +1,4 @@
+import { createFullscreenButton } from "./fullscreenButton";
 import {
   ANIMALS_STAY_OPTIONS,
   MAX_AQUARIUM_NAME_LENGTH,
@@ -354,6 +355,11 @@ export function createDisplaySettingsMenu(
   const actionsSection = document.createElement("div");
   actionsSection.className = "settings-actions";
 
+  const fullscreen = createFullscreenButton(() => close());
+  if (fullscreen) {
+    actionsSection.append(fullscreen.button);
+  }
+
   const clearButton = document.createElement("button");
   clearButton.type = "button";
   clearButton.className = "settings-danger-button";
@@ -666,7 +672,8 @@ export function createDisplaySettingsMenu(
   };
 
   const handleMenuKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== "Tab" || !visibilityState.menuOpen) {
+    const arrow = event.key === "ArrowDown" || event.key === "ArrowUp";
+    if (!visibilityState.menuOpen || (!arrow && event.key !== "Tab")) {
       return;
     }
     const focusable = getFocusableElements(menu);
@@ -677,12 +684,41 @@ export function createDisplaySettingsMenu(
     const last = focusable[focusable.length - 1];
     const active = document.activeElement;
 
+    if (arrow) {
+      const index = focusable.findIndex((el) => el === active);
+      const next =
+        event.key === "ArrowDown"
+          ? (index + 1) % focusable.length
+          : index <= 0
+            ? focusable.length - 1
+            : index - 1;
+      event.preventDefault();
+      focusable[next].focus();
+      return;
+    }
+
     if (event.shiftKey && (active === first || !menu.contains(active))) {
       event.preventDefault();
       last.focus();
     } else if (!event.shiftKey && (active === last || !menu.contains(active))) {
       event.preventDefault();
       first.focus();
+    }
+  };
+
+  const handlePageKeyDown = (event: KeyboardEvent): void => {
+    if (visibilityState.menuOpen || event.defaultPrevented) {
+      return;
+    }
+    if (event.key === "Tab") {
+      revealGear();
+    } else if (
+      document.activeElement === document.body &&
+      (event.key === "ArrowDown" || event.key === "ArrowUp")
+    ) {
+      event.preventDefault();
+      revealGear();
+      gearButton.focus();
     }
   };
 
@@ -713,6 +749,7 @@ export function createDisplaySettingsMenu(
   protectSwitch.addEventListener("click", handleProtectClick);
   clearButton.addEventListener("click", handleClearClick);
   menu.addEventListener("keydown", handleMenuKeyDown);
+  window.addEventListener("keydown", handlePageKeyDown);
   window.addEventListener("mousemove", handleMouseActivity, { passive: true });
   window.addEventListener("pointermove", handlePointerMove, { passive: true });
   window.addEventListener("mousedown", handleMouseActivity, { passive: true });
@@ -742,6 +779,7 @@ export function createDisplaySettingsMenu(
       unsubscribeShowQrSettings?.();
       unsubscribeStaySettings?.();
       unsubscribeProtectSettings?.();
+      fullscreen?.dispose();
       gearButton.removeEventListener("click", handleGearClick);
       closeButton.removeEventListener("click", handleCloseClick);
       nameInput.removeEventListener("input", handleNameInput);
@@ -752,6 +790,7 @@ export function createDisplaySettingsMenu(
         button.removeEventListener("click", handler);
       }
       menu.removeEventListener("keydown", handleMenuKeyDown);
+      window.removeEventListener("keydown", handlePageKeyDown);
       window.removeEventListener("mousemove", handleMouseActivity);
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("mousedown", handleMouseActivity);
