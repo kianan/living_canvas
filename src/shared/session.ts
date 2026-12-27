@@ -27,9 +27,20 @@ function writeStoredSessionId(storage: SessionStorage, id: string): void {
   }
 }
 
-export function getOrCreateSessionId(storage: SessionStorage): string {
+export function getStoredSessionId(storage: SessionStorage): string | null {
   const existing = readStoredSessionId(storage);
-  if (existing !== null && isValidSessionId(existing)) {
+  return existing !== null && isValidSessionId(existing) ? existing : null;
+}
+
+export function setSessionId(storage: SessionStorage, id: string): void {
+  if (isValidSessionId(id)) {
+    writeStoredSessionId(storage, id);
+  }
+}
+
+export function getOrCreateSessionId(storage: SessionStorage): string {
+  const existing = getStoredSessionId(storage);
+  if (existing !== null) {
     return existing;
   }
 

@@ -58,6 +58,10 @@ the test in `server/apiCleanup.test.ts`, and push. **The first run then deletes 
 
 Production deployments use Vercel Web Analytics to count page visits to `/`, `/color/`, and `/display/`. No cookies, names, drawings, tank IDs (`?s=` query parameters and hashes are stripped before anything is sent), or custom events are collected, and analytics stay off in local development, preview deployments, and tests. View visitor counts in Vercel → project → Analytics.
 
+## Open an aquarium on another screen
+
+Take the link under the QR code on the display and change `/color/` to `/display/` — for example, `https://canvas.kianan.dev/display/?s=<id>`. That link can be bookmarked, and whoever has it can see the aquarium. The aquarium's name, protection, and the other settings are saved per screen, so each screen keeps its own.
+
 ## Docs
 
 - Architecture and conventions: [CLAUDE.md](CLAUDE.md)
