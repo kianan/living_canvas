@@ -33,6 +33,35 @@ async function addAnimals(page: Page) {
 const scenery = (page: Page) =>
   page.evaluate(() => window.__lc!.display!.sceneryInfo());
 
+test("an unknown saved backdrop shows lagoon colors even before the theme arrives", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "lc.backdrop",
+      JSON.stringify({ id: "retired", top: "#ff0000", bottom: "#ffff00" }),
+    );
+  });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const manifest = "**/themes/aquarium/theme.json";
+  await page.route(manifest, async (route) => {
+    await pending;
+    await route.continue();
+  });
+  const requested = page.waitForRequest(manifest);
+  await page.goto("/display/?test=1", { waitUntil: "domcontentloaded" });
+  await requested;
+  const first = await page.evaluate(() => getComputedStyle(document.body).backgroundImage);
+  release();
+  await page.waitForFunction(() => Boolean(window.__lc?.display));
+  expect((await scenery(page)).backdropId).toBe("lagoon");
+  const restored = await page.evaluate(() => getComputedStyle(document.body).backgroundImage);
+  expect(first).toBe(restored);
+});
+
 test("choosing Candy sea keeps the same named animals and restores the painting on reload", async ({
   page,
 }) => {
