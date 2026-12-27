@@ -28,13 +28,16 @@ pictures of moving things, frame times, texture and geometry counts, lost graphi
 crowds of 40, waiting for real seconds. They run after a merge and are only recorded. One that doesn't pass is
 **unverified**, not failed: somebody has to look before it means anything.
 
-## Builder (gemini-4-neon-high)
+The builder and tester may be Codex, Muse Glimmer or Gemini (see "Which engine builds a ticket" in `CLAUDE.md`);
+these rules are the same for all of them. Never commit, push, reset or switch branches: the factory does that.
+
+## Builder
 - Implement the ticket and the tests it asks for.
 - Write no `@show` browser test unless the ticket explicitly asks for one.
 - Finish with a report: files changed, how each acceptance criterion is met,
   commands run and their result, anything left undone.
 
-## Tester (gemini-4-neon-medium)
+## Tester
 - Do NOT read the builder's report first; test against the ticket only.
 - For every acceptance criterion: check it (run tests, add a missing test, or drive the page
   with Playwright). You may add or fix **tests**; do not change app code.

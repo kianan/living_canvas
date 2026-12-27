@@ -55,11 +55,28 @@ Display /display ◀── "look now" ── Realtime;  then, on load and on a t
 ## How we build
 - Phased plan and tickets: `docs/plan.md`, one file per ticket in `docs/tickets/`.
 - Build with the factory (`~/Project/system/agent-stack/factory/factory`, guide: its `README.md`), in the background.
-  **Default for now: Muse Glimmer, local and free** (~30 min per small ticket; tmux session `omlx` must be running):
-  `FACTORY_ENGINE=local ~/Project/system/agent-stack/factory/factory build . docs/tickets/<id>.md`
-  Faster, uses the agy allowance, only when the user asks: the same command without `FACTORY_ENGINE=local`
-  (builder `agy` with `gemini-4-neon-high`, tester `gemini-4-neon-medium`).
   Claude writes tickets and reviews; the user merges. Rules for agents: `AGENTS.md`.
+
+### Which engine builds a ticket
+Pick by the local time when the build starts (`date`) and the ticket's size:
+
+| | Small ticket | Big ticket |
+|---|---|---|
+| **Waking hours** (07:00–23:00) | ask | **Codex** |
+| **Overnight** (23:00–07:00) | **Muse Glimmer** | ask |
+
+- **Small:** one clear rule or fix, about 1–3 source files, unit tests only (like tank-14).
+- **Big:** anything more: 4+ files, the API, storage, Realtime, the display scene, or browser tests.
+- **Ask** the user, in one short line with your suggestion, when the table says "ask", when you can't tell the size,
+  or when the chosen engine isn't ready. Never switch engines on your own.
+- The user can always name the engine; that wins.
+
+Commands (`F=~/Project/system/agent-stack/factory/factory`):
+- **Codex** (fast, ~a few min; uses the ChatGPT allowance): `FACTORY_ENGINE=codex $F build . docs/tickets/<id>.md`
+  Ready if `codex login status` says logged in. If a run stops on a usage limit, tell the user; don't retry on another engine.
+- **Muse Glimmer** (local, free, ~30 min per small ticket): `FACTORY_ENGINE=local $F build . docs/tickets/<id>.md`
+  Ready if tmux session `omlx` is running (`tmux has-session -t omlx`). Don't start or restart it yourself.
+- **agy** (Gemini; only when the user asks): `$F build . docs/tickets/<id>.md`
 
 ## Open questions
 - Ages (tap-to-fill vs brush)? How many iPads at once?
