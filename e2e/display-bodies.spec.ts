@@ -174,18 +174,41 @@ test(
   // Nine shots, 170 ms apart: 8 gaps of 170 ms span at least 1.36 s, more
   // than one full wag at about 0.9 Hz, so the wag's starting phase cannot
   // make the tail look still. The same clip is used for every shot.
+  //
+  // Fish also drift slowly nearer and farther, at a random pace, which makes
+  // the whole outline grow or shrink by up to 10 % meanwhile. So each shot
+  // remembers where the fish was, and the shots are lined up before comparing.
+  type FishPlace = { x: number; y: number; width: number };
+  const fishPlace = (): Promise<FishPlace> =>
+    page.evaluate(() => {
+      const pos = window.__lc?.display?.positions()[0];
+      if (!pos) {
+        throw new Error("Expected slow-bender position");
+      }
+      return { x: pos.screenX, y: pos.screenY, width: pos.screenWidth };
+    });
   const SHOT_COUNT = 9;
   const SHOT_INTERVAL_MS = 170;
-  const shots: Buffer[] = [];
+  const shots: { png: Buffer; place: FishPlace }[] = [];
   for (let i = 0; i < SHOT_COUNT; i += 1) {
-    shots.push(await page.screenshot({ clip }));
+    const before = await fishPlace();
+    const png = await page.screenshot({ clip });
+    const after = await fishPlace();
+    shots.push({
+      png,
+      place: {
+        x: (before.x + after.x) / 2 - clip.x,
+        y: (before.y + after.y) / 2 - clip.y,
+        width: (before.width + after.width) / 2,
+      },
+    });
     if (i < SHOT_COUNT - 1) {
       await page.waitForTimeout(SHOT_INTERVAL_MS);
     }
   }
 
   const { tailDiff, headDiff } = await page.evaluate(
-    async ({ urls }) => {
+    async ({ urls, places, clipWidth }) => {
       const loadImg = (src: string): Promise<HTMLImageElement> =>
         new Promise((resolve, reject) => {
           const img = new Image();
@@ -201,7 +224,15 @@ test(
       const w = Math.min(...imgs.map((img) => img.naturalWidth));
       const h = Math.min(...imgs.map((img) => img.naturalHeight));
 
-      const readPixels = (img: HTMLImageElement): Uint8ClampedArray => {
+      // Screenshot pixels per page pixel (2 on the iPad).
+      const density = w / clipWidth;
+      const first = places[0];
+
+      // Draws a shot so that the fish has the place and size of the first shot.
+      const readPixels = (
+        img: HTMLImageElement,
+        index: number,
+      ): Uint8ClampedArray => {
         const c = document.createElement("canvas");
         c.width = w;
         c.height = h;
@@ -209,12 +240,20 @@ test(
         if (!ctx) {
           throw new Error("Could not create 2D context");
         }
-        ctx.drawImage(img, 0, 0);
+        const place = places[index];
+        const scale = first.width / place.width;
+        ctx.drawImage(
+          img,
+          (first.x - place.x * scale) * density,
+          (first.y - place.y * scale) * density,
+          img.naturalWidth * scale,
+          img.naturalHeight * scale,
+        );
         return ctx.getImageData(0, 0, w, h).data;
       };
 
       const frames = imgs.map(readPixels);
-      const midX = Math.floor(w / 2);
+      const midX = Math.floor(first.x * density);
 
       let tailTotal = 0;
       let headTotal = 0;
@@ -222,6 +261,10 @@ test(
       for (let py = 0; py < h; py += 1) {
         for (let px = 0; px < w; px += 1) {
           const idx = (py * w + px) * 4;
+          // Lining up can leave an empty strip at the border: skip it.
+          if (frames.some((frame) => frame[idx + 3] < 255)) {
+            continue;
+          }
           // For each colour channel, how far this pixel travels over the
           // whole wag: largest value minus smallest value.
           let range = 0;
@@ -252,8 +295,10 @@ test(
     },
     {
       urls: shots.map(
-        (shot) => `data:image/png;base64,${shot.toString("base64")}`,
+        (shot) => `data:image/png;base64,${shot.png.toString("base64")}`,
       ),
+      places: shots.map((shot) => shot.place),
+      clipWidth: clip.width,
     },
   );
 
