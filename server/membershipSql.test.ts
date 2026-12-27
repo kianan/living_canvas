@@ -24,5 +24,18 @@ it("creates only the four private membership tables and preserves existing setti
     );
   }
   expect(sql).toContain("('limits_on', 'false')");
+  // No statement may name a table that isn't ours, except the reference to the sign-ins.
+  const others = Array.from(sql.matchAll(/\b(?:public|auth|storage)\.(\w+)/g), (m) => m[1]);
+  expect(others.filter((name) => !name.startsWith("lc_"))).toEqual(["users"]);
+  expect(sql).toContain("from anon, authenticated");
   expect(sql.match(/on conflict \(\w+\) do nothing/g)).toHaveLength(2);
+});
+
+it("gives the tank function the theme file it reads, so that limits can work on Vercel", () => {
+  const config = JSON.parse(readFileSync("vercel.json", "utf8")) as {
+    functions?: Record<string, { includeFiles?: string }>;
+  };
+  expect(config.functions?.["api/tank.ts"]?.includeFiles).toBe(
+    "public/themes/aquarium/theme.json",
+  );
 });

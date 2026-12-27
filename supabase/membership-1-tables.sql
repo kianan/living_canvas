@@ -41,6 +41,10 @@ insert into public.lc_plans (id, max_animals, max_types, can_choose) values
   ('premium', 40, 25, true)
 on conflict (id) do nothing;
 
+-- Row Level Security alone already keeps the public keys out. This is the second lock.
+revoke all on public.lc_config, public.lc_plans, public.lc_members, public.lc_tanks from anon, authenticated;
+grant select, insert, update, delete on public.lc_config, public.lc_plans, public.lc_members, public.lc_tanks to service_role;
+
 -- Read all inputs in a single snapshot, without reading the registration hash.
 create or replace function public.lc_plan_inputs(tank_id uuid)
 returns jsonb language sql stable security invoker set search_path = ''

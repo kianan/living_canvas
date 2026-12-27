@@ -34,7 +34,7 @@ lc_tanks    id uuid primary key, owner uuid -> lc_members on delete set null, ke
 ```
 Start values: guest 5/10/no, member 10/15/no, premium 40/25/yes. SQL lives in `supabase/*.sql`; it can be run twice without harm. The user runs it in the SQL editor.
 
-**Plan of a tank:** limits off → as today. Protected → as today. Has an owner → the owner's plan (premium: `animals`, or `max_animals` when empty). Otherwise → guest.
+**Plan of a tank:** limits off → as today. Protected → as today. Has an owner → the owner's plan (premium: `animals`, or `max_animals` when empty). Has a row but no owner → guest. **No row at all → as today** (an aquarium from before, or one that couldn't be registered).
 
 ## Who may own a tank
 The link in the QR code is known to every child who scanned it, so it must not be enough to take over a tank. The display makes a second random **tank key** for each new tank. It stays in the display's `localStorage`,
