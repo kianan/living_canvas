@@ -102,6 +102,7 @@ Goal: every animal has a name, and the tank looks after itself all evening.
 | tank-12 ✅ | A reliable test for the wagging tail (non-gating) | tank-13 |
 | tank-13 ✅ | Gating tests, and non-gating ones that only leave a record | — |
 | tank-14 ✅ | No rude names on the big screen (first ticket by the local model) | tank-03 |
+| tank-15 🤖 | Split `scene.ts` into smaller files; nothing on the screen changes | back-01, back-03 |
 
 **Tank Keeper demo:** name a turtle, watch it swim with its name, and find a fresh tank an hour later.
 
