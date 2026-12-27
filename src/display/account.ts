@@ -29,6 +29,7 @@ function createAuth() {
 export function mountAccount(
   section: HTMLElement,
   callback: { code: string | null; flowId?: string } | null,
+  showSignIn: boolean,
   newTank: () => Promise<void>,
   isProtected: () => boolean,
 ) {
@@ -52,6 +53,11 @@ export function mountAccount(
   }
   function guest(error = "") {
     reset();
+    if (!showSignIn) {
+      section.hidden = true;
+      action.disabled = true;
+      return;
+    }
     details.textContent = "For grown-ups. Children don't need an account.";
     message.textContent = error;
     message.hidden = !error;
@@ -73,6 +79,7 @@ export function mountAccount(
   }
 
   function signedIn(session: Session, plan?: string) {
+    section.hidden = false;
     const metadata = session.user.user_metadata;
     const name: unknown =
       metadata?.given_name || metadata?.full_name || metadata?.name;
@@ -125,7 +132,7 @@ export function mountAccount(
       const { plan } = me.parse(await response.json());
       signedIn(session, plan === "premium" ? "Premium" : "Member");
     } catch {
-      if (session) signedIn(session);
+      if (session && showSignIn) signedIn(session);
       else guest(failure);
     }
   }

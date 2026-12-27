@@ -223,7 +223,8 @@ html.qr-hidden .qr-card {
   pointer-events: auto;
 }
 
-.settings-menu[hidden] {
+.settings-menu[hidden],
+.settings-account[hidden] {
   display: none;
 }
 
