@@ -377,7 +377,9 @@ function stripSessionParamFromAddress(): void {
 
 function resolveInitialSessionId(): string {
   const hasSessionParam = new URLSearchParams(window.location.search).has("s");
-  const linkId = readSessionIdFromSearch(window.location.search);
+  // The server's folders use small letters; a link may have been typed in capitals.
+  const linkId =
+    readSessionIdFromSearch(window.location.search)?.toLowerCase() ?? null;
   if (hasSessionParam) {
     stripSessionParamFromAddress();
   }

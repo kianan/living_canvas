@@ -102,7 +102,8 @@ test("opening a display by link shows that aquarium, strips s, and keeps test=1"
     await openSecondScreenOnAnotherAquarium(context, page);
   expect(aquariumB).not.toBe(aquariumA);
 
-  await secondPage.goto(`/display/?s=${aquariumA}&test=1`);
+  // In capitals, as somebody might type it.
+  await secondPage.goto(`/display/?s=${aquariumA.toUpperCase()}&test=1`);
   await ready(secondPage);
 
   await expectDisplayIds(secondPage, ["open-by-link-a-1"]);
@@ -205,7 +206,9 @@ test("a protected screen keeps its own aquarium when opened by another link", as
   await secondPage.keyboard.press("Escape");
   await expect(secondPage.getByTestId("settings-menu")).toBeHidden();
 
-  await secondPage.goto(`/display/?s=${aquariumA}&test=1`);
+  await secondPage.goto(`/display/?s=${aquariumA}&test=1`, {
+    waitUntil: "commit",
+  });
 
   // Check the message first: it is shown for 5 seconds from page start,
   // before the (slower) 3D scene has necessarily finished loading.
