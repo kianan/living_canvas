@@ -132,7 +132,7 @@ Goal: small comforts for the family. The tickets don't depend on each other, exc
 | Ticket | Title | Depends |
 |---|---|---|
 | finish-01 ✅ | Protect this aquarium | — |
-| finish-02 🤖 | Surprise me | — |
+| finish-02 ✅ | Surprise me | — |
 | finish-03 🤖 | Keep my picture | — |
 | finish-04 🤖🧑 | An icon on the home screen | — |
 | finish-05 🤖 | A photo of the aquarium | finish-01 |
