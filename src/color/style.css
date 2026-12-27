@@ -1039,9 +1039,10 @@ body {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
 }
 
+.fish-chooser-surprise,
 .fish-chooser-close {
   appearance: none;
   -webkit-appearance: none;
@@ -1061,12 +1062,23 @@ body {
   touch-action: manipulation;
 }
 
+.fish-chooser-surprise {
+  width: auto;
+  gap: 8px;
+  padding: 0 14px;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.fish-chooser-surprise:active,
 .fish-chooser-close:active {
   background: #e0f2fe;
   border-color: #0284c7;
   color: #0369a1;
 }
 
+.fish-chooser-surprise:focus-visible,
 .fish-chooser-close:focus-visible {
   outline: 3px solid #0284c7;
   outline-offset: 2px;
