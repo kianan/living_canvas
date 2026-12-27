@@ -62,6 +62,10 @@ Production deployments use Vercel Web Analytics to count page visits to `/`, `/c
 
 Take the link under the QR code on the display and change `/color/` to `/display/` — for example, `https://canvas.kianan.dev/display/?s=<id>`. That link can be bookmarked, and whoever has it can see the aquarium. The aquarium's name, protection, and the other settings are saved per screen, so each screen keeps its own.
 
+## On the iPad's home screen
+
+Open the link from the QR code in Safari, tap Share → "Add to Home Screen". The icon belongs to **this** aquarium: its address includes the tank's id, so after starting a new tank, add the new link to the home screen again.
+
 ## Docs
 
 - Architecture and conventions: [CLAUDE.md](CLAUDE.md)
