@@ -1,11 +1,12 @@
 # Rules for coding agents (builder and tester)
 
-Read `CLAUDE.md` for the architecture. Work on exactly one ticket from `docs/tickets/`.
+Read `CLAUDE.md` for the architecture. Read `docs/code-map.md` before you search the code: it says which file does what. Work on exactly one ticket from `docs/tickets/`.
 
 ## Everyone
 - Stay inside the ticket's scope. If something outside it is needed, stop and say so in
   your report instead of doing it.
 - Do not add dependencies the ticket does not list, unless you explain why in the report.
+- Keep `docs/code-map.md` right when you add, move or split a file.
 - Never commit secrets. Never edit `.env*`, `docs/plan.md`, or other tickets.
 - TypeScript strict mode; no `any` without a comment saying why.
 - Checks that must pass before you report done:
