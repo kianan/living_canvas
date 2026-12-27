@@ -507,16 +507,10 @@ export class CloudTransport implements DrawingTransport {
         if (this.customLoadSupabase) {
           return this.customLoadSupabase();
         }
-        const mod = await import("@supabase/supabase-js");
+        const { createLiveClient } = await import("./realtime");
         return {
           createClient(url, key) {
-            const client = mod.createClient(url, key, {
-              auth: {
-                persistSession: false,
-                autoRefreshToken: false,
-                detectSessionInUrl: false,
-              },
-            });
+            const client = createLiveClient(url, key);
             return {
               channel(name: string) {
                 const ch = client.channel(name);

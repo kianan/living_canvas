@@ -11,6 +11,7 @@ function resolveHtml(relativePath: string): string {
 export default defineConfig(({ command }) => ({
   plugins: [fakeApiPlugin()],
   define: {
+    __LC_FAKE_API__: JSON.stringify(process.env.LC_FAKE_API === "1"),
     __LC_ANALYTICS_ENABLED__: JSON.stringify(
       command === "build" && process.env.VERCEL_ENV === "production",
     ),

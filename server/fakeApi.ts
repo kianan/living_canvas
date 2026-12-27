@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Connect, Plugin } from "vite";
 import { createDrawingsHandler } from "./drawingsHandler.js";
+import { createMeHandler } from "./meHandler.js";
 import { createMemoryStore } from "./memoryStore.js";
 import { createMemoryMembershipStore } from "./membershipStore.js";
 import { createTankHandler } from "./tankHandler.js";
@@ -103,7 +104,26 @@ async function handleApiRequest(
 
 export function createFakeApiMiddleware(): Connect.NextHandleFunction {
   const store = createMemoryStore();
-  const tank = createTankHandler(createMemoryMembershipStore());
+  const membership = createMemoryMembershipStore();
+  const tank = createTankHandler(membership);
+  const me = createMeHandler({
+    async verify(token) {
+      return token === "pretend-access" ? "pretend-member" : null;
+    },
+    async member(id) {
+      if (!membership.members.has(id))
+        membership.members.set(id, { plan: "member" });
+      const plan = membership.plans.find(
+        (row) => row.id === membership.members.get(id)?.plan,
+      )!;
+      return {
+        plan: plan.id,
+        canChoose: plan.can_choose,
+        maxChoice: plan.max_animals,
+        tanks: [],
+      };
+    },
+  });
   const drawings = createDrawingsHandler({ store, notifier: noopNotifier });
 
   return (req, res, next) => {
@@ -118,11 +138,13 @@ export function createFakeApiMiddleware(): Connect.NextHandleFunction {
     }
 
     const handler =
-      url.pathname === "/api/tank"
-        ? tank
-        : url.pathname === DRAWINGS_PATH
-          ? drawings
-          : null;
+      url.pathname === "/api/me"
+        ? me
+        : url.pathname === "/api/tank"
+          ? tank
+          : url.pathname === DRAWINGS_PATH
+            ? drawings
+            : null;
     if (!handler) {
       next();
       return;

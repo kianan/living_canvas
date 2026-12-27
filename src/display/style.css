@@ -569,3 +569,18 @@ body.cursor-hidden,
 body.cursor-hidden * {
   cursor: none !important;
 }
+
+.settings-menu > * {
+  flex-shrink: 0;
+}
+
+.settings-account {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.settings-account h3 {
+  margin: 0;
+}
