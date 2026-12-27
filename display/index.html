@@ -5,7 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- The address can hold the tank's id: never pass it on in a Referer header. -->
     <meta name="referrer" content="strict-origin" />
-    <link rel="icon" href="data:," />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Aquarium" />
+    <meta name="theme-color" content="#08294d" />
+    <link rel="icon" type="image/png" href="/icons/icon-180.png" />
+    <link rel="apple-touch-icon" href="/icons/icon-180.png" />
     <title>Aquarium — Living Canvas</title>
     <style>
       /* Both here, not only in the style sheet: Safari may run the script before that has loaded. */
