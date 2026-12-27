@@ -99,7 +99,7 @@ Goal: every animal has a name, and the tank looks after itself all evening.
 | tank-09 🤖 | Nine big swimmers: blue whale, whale shark, hammerhead, manta ray, dolphin, giant jellyfish, blacktip shark, mola mola, tuna | tank-08 |
 | tank-10 🤖 | Visitor numbers with Vercel Analytics | — |
 | tank-11 🤖 | A goodbye that fits the animal | tank-09 |
-| tank-12 💤 | A reliable test for the wagging tail (parked: becomes non-gating with tank-13) | tank-13 |
+| tank-12 🤖 | A reliable test for the wagging tail (non-gating) | tank-13 |
 | tank-13 ✅ | Gating tests, and non-gating ones that only leave a record | — |
 | tank-14 ✅ | No rude names on the big screen (first ticket by the local model) | tank-03 |
 
