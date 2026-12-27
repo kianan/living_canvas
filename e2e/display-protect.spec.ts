@@ -124,7 +124,7 @@ test("protecting blocks N and clear, shows the message, and stays after a reload
   await protectSwitch.click();
   await expect(protectSwitch).toHaveAttribute("aria-checked", "true");
   await expect(
-    page.evaluate(() =>
+    await page.evaluate(() =>
       JSON.parse(window.localStorage.getItem("lc.protect") ?? "null"),
     ),
   ).toEqual({ protect: true });
