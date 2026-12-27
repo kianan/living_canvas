@@ -1,4 +1,4 @@
-import type { Drawing } from "../src/shared/types";
+import type { Drawing, ThemeManifest } from "../src/shared/types";
 import { expect, test } from "./fixtures";
 import { PATIENCE } from "./patience";
 
@@ -68,10 +68,22 @@ test(
 });
 
 test(
-  "two screenshots of a slow fish 300 ms apart differ more in the tail half than in the head half",
+  "over a whole wag, the tail half of a slow fish changes at least twice as much as the head half",
   { tag: "@show" },
   async ({ page }) => {
   test.skip(PATIENCE > 1, "needs real-time speed, so a graphics card");
+
+  // Serve the theme with no scenery, so only the fish moves between shots.
+  await page.route("**/themes/aquarium/theme.json", async (route) => {
+    const response = await route.fetch();
+    const manifest = (await response.json()) as ThemeManifest;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ...manifest, scenery: [] }),
+    });
+  });
+
   await page.goto("/display/?test=1");
   await page.waitForFunction(() => Boolean(window.__lc?.display));
 
@@ -112,7 +124,9 @@ test(
         y: 0,
         z: -2,
         heading: 1,
-        speed: 0.05,
+        // Slow enough that the fish moves well under 1% of its width over
+        // the shots below, but not 0, which would freeze it.
+        speed: 0.01,
         bobAmplitude: 0,
       },
     );
@@ -156,12 +170,45 @@ test(
   );
 
   const clip = { x, y, width, height };
-  const shot1 = await page.screenshot({ clip });
-  await page.waitForTimeout(300);
-  const shot2 = await page.screenshot({ clip });
+
+  // Nine shots, 170 ms apart: 8 gaps of 170 ms span at least 1.36 s, more
+  // than one full wag at about 0.9 Hz, so the wag's starting phase cannot
+  // make the tail look still. The same clip is used for every shot.
+  //
+  // Fish also drift slowly nearer and farther, at a random pace, which makes
+  // the whole outline grow or shrink by up to 10 % meanwhile. So each shot
+  // remembers where the fish was, and the shots are lined up before comparing.
+  type FishPlace = { x: number; y: number; width: number };
+  const fishPlace = (): Promise<FishPlace> =>
+    page.evaluate(() => {
+      const pos = window.__lc?.display?.positions()[0];
+      if (!pos) {
+        throw new Error("Expected slow-bender position");
+      }
+      return { x: pos.screenX, y: pos.screenY, width: pos.screenWidth };
+    });
+  const SHOT_COUNT = 9;
+  const SHOT_INTERVAL_MS = 170;
+  const shots: { png: Buffer; place: FishPlace }[] = [];
+  for (let i = 0; i < SHOT_COUNT; i += 1) {
+    const before = await fishPlace();
+    const png = await page.screenshot({ clip });
+    const after = await fishPlace();
+    shots.push({
+      png,
+      place: {
+        x: (before.x + after.x) / 2 - clip.x,
+        y: (before.y + after.y) / 2 - clip.y,
+        width: (before.width + after.width) / 2,
+      },
+    });
+    if (i < SHOT_COUNT - 1) {
+      await page.waitForTimeout(SHOT_INTERVAL_MS);
+    }
+  }
 
   const { tailDiff, headDiff } = await page.evaluate(
-    async ({ url1, url2 }) => {
+    async ({ urls, places, clipWidth }) => {
       const loadImg = (src: string): Promise<HTMLImageElement> =>
         new Promise((resolve, reject) => {
           const img = new Image();
@@ -170,11 +217,22 @@ test(
           img.src = src;
         });
 
-      const [img1, img2] = await Promise.all([loadImg(url1), loadImg(url2)]);
-      const w = Math.min(img1.naturalWidth, img2.naturalWidth);
-      const h = Math.min(img1.naturalHeight, img2.naturalHeight);
+      const imgs = await Promise.all(urls.map(loadImg));
+      if (imgs.length === 0) {
+        throw new Error("Expected at least one screenshot");
+      }
+      const w = Math.min(...imgs.map((img) => img.naturalWidth));
+      const h = Math.min(...imgs.map((img) => img.naturalHeight));
 
-      const readPixels = (img: HTMLImageElement): Uint8ClampedArray => {
+      // Screenshot pixels per page pixel (2 on the iPad).
+      const density = w / clipWidth;
+      const first = places[0];
+
+      // Draws a shot so that the fish has the place and size of the first shot.
+      const readPixels = (
+        img: HTMLImageElement,
+        index: number,
+      ): Uint8ClampedArray => {
         const c = document.createElement("canvas");
         c.width = w;
         c.height = h;
@@ -182,13 +240,20 @@ test(
         if (!ctx) {
           throw new Error("Could not create 2D context");
         }
-        ctx.drawImage(img, 0, 0);
+        const place = places[index];
+        const scale = first.width / place.width;
+        ctx.drawImage(
+          img,
+          (first.x - place.x * scale) * density,
+          (first.y - place.y * scale) * density,
+          img.naturalWidth * scale,
+          img.naturalHeight * scale,
+        );
         return ctx.getImageData(0, 0, w, h).data;
       };
 
-      const data1 = readPixels(img1);
-      const data2 = readPixels(img2);
-      const midX = Math.floor(w / 2);
+      const frames = imgs.map(readPixels);
+      const midX = Math.floor(first.x * density);
 
       let tailTotal = 0;
       let headTotal = 0;
@@ -196,15 +261,32 @@ test(
       for (let py = 0; py < h; py += 1) {
         for (let px = 0; px < w; px += 1) {
           const idx = (py * w + px) * 4;
-          const diff =
-            Math.abs(data1[idx] - data2[idx]) +
-            Math.abs(data1[idx + 1] - data2[idx + 1]) +
-            Math.abs(data1[idx + 2] - data2[idx + 2]);
+          // Lining up can leave an empty strip at the border: skip it.
+          if (frames.some((frame) => frame[idx + 3] < 255)) {
+            continue;
+          }
+          // For each colour channel, how far this pixel travels over the
+          // whole wag: largest value minus smallest value.
+          let range = 0;
+          for (let channel = 0; channel < 3; channel += 1) {
+            let min = 255;
+            let max = 0;
+            for (const frame of frames) {
+              const value = frame[idx + channel];
+              if (value < min) {
+                min = value;
+              }
+              if (value > max) {
+                max = value;
+              }
+            }
+            range += max - min;
+          }
           // Fish faces right (heading = +1), so left half is tail and right half is head.
           if (px < midX) {
-            tailTotal += diff;
+            tailTotal += range;
           } else {
-            headTotal += diff;
+            headTotal += range;
           }
         }
       }
@@ -212,11 +294,17 @@ test(
       return { tailDiff: tailTotal, headDiff: headTotal };
     },
     {
-      url1: `data:image/png;base64,${shot1.toString("base64")}`,
-      url2: `data:image/png;base64,${shot2.toString("base64")}`,
+      urls: shots.map(
+        (shot) => `data:image/png;base64,${shot.png.toString("base64")}`,
+      ),
+      places: shots.map((shot) => shot.place),
+      clipWidth: clip.width,
     },
   );
 
-  expect(tailDiff).toBeGreaterThan(0);
-  expect(tailDiff).toBeGreaterThan(headDiff * 2);
+  const failureMessage =
+    `Expected the tail half to change at least twice as much as the head ` +
+    `half over a whole wag: tailDiff=${tailDiff}, headDiff=${headDiff}`;
+  expect(tailDiff, failureMessage).toBeGreaterThanOrEqual(headDiff * 2);
+  expect(tailDiff, failureMessage).toBeGreaterThan(0);
 });
