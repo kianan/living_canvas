@@ -11,7 +11,7 @@ Nothing changes for visitors. The other app in the same Supabase project keeps i
    - `https://canvas.kianan.dev/display/`
    - `http://localhost:5173/display/`
    Don't change the **Site URL**: the other app may use it.
-5. After member-09 (privacy page): Google Auth Platform → *Audience* → **Publish app**. Until then only test users can sign in.
+5. After member-09 (privacy page): Google Auth Platform → *Audience* → **Publish app**. For the basic e-mail and profile scopes Google lets anybody sign in even before that.
 
 ## Done when
 The planner sees `google: true` in the project's public sign-in settings.
