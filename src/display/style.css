@@ -227,8 +227,8 @@ html.qr-hidden .qr-card {
   display: none;
 }
 
-/* Laptop-height screens: beside the QR card instead of above it, so everything fits without scrolling. */
-@media (max-height: 920px) and (min-width: 900px) {
+/* Laptops and 1080p projectors: beside the QR card instead of above it, so everything fits without scrolling. */
+@media (max-height: 1200px) and (min-width: 900px) {
   .settings-menu {
     right: 236px;
     max-height: calc(100vh - 92px);

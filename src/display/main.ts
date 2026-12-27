@@ -334,7 +334,12 @@ function loadAccount() {
   accountLoaded = true;
   void import("./account")
     .then(({ mountAccount }) => {
-      resetAccount = mountAccount(account, callback, startNewTank);
+      resetAccount = mountAccount(
+        account,
+        callback,
+        startNewTank,
+        () => protectSettingsStore.get().protect,
+      );
     })
     .catch(() => {
       accountLoaded = false;

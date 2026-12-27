@@ -100,6 +100,28 @@ test("Google sign-in keeps the aquarium through reload and sign-out starts a gue
   expect(await page.getByTestId("qr-link").getAttribute("href")).not.toBe(link);
 });
 
+test("signing out on a protected screen keeps its aquarium", async ({
+  page,
+}) => {
+  await pretendGoogle(page);
+  await (await open(page)).click();
+  const menu = page.getByTestId("settings-menu");
+  await expect(menu).toContainText("River · Member");
+  const link = await page.getByTestId("qr-link").getAttribute("href");
+  await page.getByTestId("protect").click();
+  await expect(page.getByTestId("protect")).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(
+    page.getByRole("button", { name: "Sign in with Google" }),
+  ).toBeEnabled();
+  await expect(page.getByTestId("qr-link")).toHaveAttribute("href", link!);
+  await page.reload();
+  await expect(page.getByTestId("qr-link")).toHaveAttribute("href", link!);
+});
+
 test("cancelling Google leaves the aquarium and its controls working", async ({
   page,
 }) => {

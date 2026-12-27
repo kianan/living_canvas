@@ -30,6 +30,7 @@ export function mountAccount(
   section: HTMLElement,
   callback: { code: string | null; flowId?: string } | null,
   newTank: () => Promise<void>,
+  isProtected: () => boolean,
 ) {
   section.className = "settings-field settings-account";
   const title = document.createElement("h3");
@@ -84,13 +85,15 @@ export function mountAccount(
     action.disabled = false;
     action.textContent = "Sign out";
     action.onclick = () => {
-      if (!confirming) {
+      // A protected screen keeps its aquarium: signing out only signs out.
+      const keepsTank = isProtected();
+      if (!confirming && !keepsTank) {
         confirming = true;
         action.textContent = "Tap again: this aquarium leaves the screen";
         return;
       }
       action.disabled = true;
-      void newTank();
+      if (!keepsTank) void newTank();
       void auth?.signOut({ scope: "local" });
     };
   }
