@@ -21,6 +21,7 @@ import {
 import {
   createAnimalsStaySettingsStore,
   createDisplaySettingsStore,
+  createProtectSettingsStore,
   createShowQrSettingsStore,
   getAnimalsStayDurationMs,
   resolveAquariumHeading,
@@ -49,6 +50,39 @@ if (!themeTitle) {
   themeTitle = document.createElement("p");
   themeTitle.dataset.testid = "theme-title";
   app.append(themeTitle);
+}
+
+export const PROTECTED_MESSAGE_TEXT =
+  "This aquarium is protected. You can change that in Settings.";
+export const PROTECTED_MESSAGE_DURATION_MS = 3_000;
+
+const protectedMessage = document.createElement("p");
+protectedMessage.className = "protected-message";
+protectedMessage.dataset.testid = "protected-message";
+protectedMessage.setAttribute("role", "status");
+protectedMessage.textContent = PROTECTED_MESSAGE_TEXT;
+protectedMessage.hidden = true;
+app.append(protectedMessage);
+
+let protectedMessageTimerId: number | null = null;
+
+function hideProtectedMessage(): void {
+  if (protectedMessageTimerId !== null) {
+    window.clearTimeout(protectedMessageTimerId);
+    protectedMessageTimerId = null;
+  }
+  protectedMessage.hidden = true;
+}
+
+function showProtectedMessage(): void {
+  protectedMessage.hidden = false;
+  if (protectedMessageTimerId !== null) {
+    window.clearTimeout(protectedMessageTimerId);
+  }
+  protectedMessageTimerId = window.setTimeout(() => {
+    protectedMessageTimerId = null;
+    protectedMessage.hidden = true;
+  }, PROTECTED_MESSAGE_DURATION_MS);
 }
 
 function showWebGLFallback(): void {
@@ -80,6 +114,7 @@ function getSafeLocalStorage(): SessionStorage {
 const storage = getSafeLocalStorage();
 const settingsStore = createDisplaySettingsStore(storage);
 const showQrSettingsStore = createShowQrSettingsStore(storage);
+const protectSettingsStore = createProtectSettingsStore(storage);
 const staySettingsStore = createAnimalsStaySettingsStore(storage);
 const releasedStore = createReleasedStore({ storage });
 
@@ -257,10 +292,17 @@ const unsubscribeShowQrSettings = showQrSettingsStore.onChange((next) => {
   activeScene?.invalidateQrRect();
 });
 
+const unsubscribeProtectSettings = protectSettingsStore.onChange((next) => {
+  if (!next.protect) {
+    hideProtectedMessage();
+  }
+});
+
 const settingsMenu = createDisplaySettingsMenu({
   container: document.body,
   settings: settingsStore,
   showQrSettings: showQrSettingsStore,
+  protectSettings: protectSettingsStore,
   staySettings: staySettingsStore,
   onClearAllAnimals: () => {
     tankSync.clearCurrentTank();
@@ -324,6 +366,10 @@ const handleKeyDown = (event: KeyboardEvent): void => {
   }
   const key = event.key.toLowerCase();
   if (key === "n" && !event.shiftKey) {
+    if (protectSettingsStore.get().protect) {
+      showProtectedMessage();
+      return;
+    }
     void startNewTank();
   } else if (key === "l") {
     activeScene?.toggleLook();
@@ -346,7 +392,9 @@ const handlePageHide = (): void => {
   window.removeEventListener("pagehide", handlePageHide);
   unsubscribeSettings();
   unsubscribeShowQrSettings();
+  unsubscribeProtectSettings();
   unsubscribeStaySettings();
+  hideProtectedMessage();
   settingsMenu.dispose();
   pointerHider.dispose();
   wakeLock.dispose();

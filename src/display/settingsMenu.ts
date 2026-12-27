@@ -4,6 +4,7 @@ import {
   type AnimalsStayChoice,
   type AnimalsStaySettingsStore,
   type DisplaySettingsStore,
+  type ProtectSettingsStore,
   type ShowQrSettingsStore,
 } from "./settings";
 import {
@@ -25,15 +26,21 @@ const STAY_LABEL_ID = "animals-stay-label";
 export const CLEAR_CONFIRM_MS = 4_000;
 export const CLEAR_BUTTON_LABEL = "Clear all animals";
 export const CLEAR_BUTTON_CONFIRM_LABEL = "Tap again to clear";
+export const UNPROTECT_CONFIRM_MS = 4_000;
+export const PROTECT_BUTTON_LABEL = "Protect this aquarium";
+export const PROTECT_BUTTON_CONFIRM_LABEL = "Tap again to unprotect";
+export const PROTECTED_CLEAR_LABEL = "Protected";
 
 export interface DisplaySettingsMenuOptions {
   readonly container: HTMLElement;
   readonly settings: DisplaySettingsStore;
   readonly showQrSettings?: ShowQrSettingsStore;
+  readonly protectSettings?: ProtectSettingsStore;
   readonly staySettings?: AnimalsStaySettingsStore;
   readonly onClearAllAnimals?: () => void;
   readonly revealDurationMs?: number;
   readonly clearConfirmDurationMs?: number;
+  readonly unprotectConfirmDurationMs?: number;
 }
 
 export interface DisplaySettingsMenu {
@@ -113,17 +120,27 @@ function getFocusableElements(root: HTMLElement): HTMLElement[] {
 export function createDisplaySettingsMenu(
   options: DisplaySettingsMenuOptions,
 ): DisplaySettingsMenu {
-  const { container, settings, showQrSettings, staySettings, onClearAllAnimals } =
-    options;
+  const {
+    container,
+    settings,
+    showQrSettings,
+    protectSettings,
+    staySettings,
+    onClearAllAnimals,
+  } = options;
   const revealDurationMs = options.revealDurationMs ?? SETTINGS_REVEAL_MS;
   const clearConfirmDurationMs =
     options.clearConfirmDurationMs ?? CLEAR_CONFIRM_MS;
+  const unprotectConfirmDurationMs =
+    options.unprotectConfirmDurationMs ?? UNPROTECT_CONFIRM_MS;
 
   let visibilityState: GearVisibilityState = createGearVisibilityState();
   let gearShown = false;
   let hideTimerId: number | null = null;
   let clearConfirmTimerId: number | null = null;
   let clearConfirming = false;
+  let unprotectConfirmTimerId: number | null = null;
+  let unprotectConfirming = false;
   let returnFocusTarget: HTMLElement | null = null;
   let pointerDownInsideMenu = false;
   let disposed = false;
@@ -233,6 +250,51 @@ export function createDisplaySettingsMenu(
     }
   };
 
+  const protectField = document.createElement("div");
+  protectField.className = "settings-field settings-switch-field";
+
+  let localProtect = protectSettings ? protectSettings.get().protect : false;
+
+  const protectSwitch = document.createElement("button");
+  protectSwitch.type = "button";
+  protectSwitch.className = "settings-switch";
+  protectSwitch.dataset.testid = "protect";
+  protectSwitch.setAttribute("role", "switch");
+  protectSwitch.setAttribute("aria-checked", localProtect ? "true" : "false");
+
+  const protectLabel = document.createElement("span");
+  protectLabel.className = "settings-switch-label";
+  protectLabel.textContent = PROTECT_BUTTON_LABEL;
+
+  const protectTrack = document.createElement("span");
+  protectTrack.className = "settings-switch-track";
+  protectTrack.setAttribute("aria-hidden", "true");
+
+  const protectThumb = document.createElement("span");
+  protectThumb.className = "settings-switch-thumb";
+  protectTrack.append(protectThumb);
+
+  protectSwitch.append(protectLabel, protectTrack);
+  protectField.append(protectSwitch);
+
+  const syncProtectSwitch = (checked: boolean): void => {
+    localProtect = checked;
+    protectSwitch.setAttribute("aria-checked", checked ? "true" : "false");
+  };
+
+  const isProtected = (): boolean =>
+    protectSettings ? protectSettings.get().protect : localProtect;
+
+  const resetUnprotectConfirm = (): void => {
+    if (unprotectConfirmTimerId !== null) {
+      window.clearTimeout(unprotectConfirmTimerId);
+      unprotectConfirmTimerId = null;
+    }
+    unprotectConfirming = false;
+    protectLabel.textContent = PROTECT_BUTTON_LABEL;
+    protectSwitch.classList.remove("is-confirming");
+  };
+
   const stayField = document.createElement("div");
   stayField.className = "settings-field";
 
@@ -299,7 +361,14 @@ export function createDisplaySettingsMenu(
   clearButton.textContent = CLEAR_BUTTON_LABEL;
   actionsSection.append(clearButton);
 
-  menu.append(header, nameField, showQrField, stayField, actionsSection);
+  menu.append(
+    header,
+    nameField,
+    showQrField,
+    protectField,
+    stayField,
+    actionsSection,
+  );
   container.append(gearButton, menu);
 
   const resetClearConfirm = (): void => {
@@ -310,6 +379,59 @@ export function createDisplaySettingsMenu(
     clearConfirming = false;
     clearButton.textContent = CLEAR_BUTTON_LABEL;
     clearButton.classList.remove("is-confirming");
+  };
+
+  const syncClearButton = (): void => {
+    if (isProtected()) {
+      if (clearConfirmTimerId !== null) {
+        window.clearTimeout(clearConfirmTimerId);
+        clearConfirmTimerId = null;
+      }
+      clearConfirming = false;
+      clearButton.disabled = true;
+      clearButton.classList.remove("is-confirming");
+      clearButton.textContent = PROTECTED_CLEAR_LABEL;
+      return;
+    }
+    clearButton.disabled = false;
+    if (!clearConfirming) {
+      clearButton.textContent = CLEAR_BUTTON_LABEL;
+    }
+  };
+
+  syncClearButton();
+
+  const handleProtectClick = (): void => {
+    if (disposed) {
+      return;
+    }
+    if (isProtected()) {
+      if (!unprotectConfirming) {
+        unprotectConfirming = true;
+        protectLabel.textContent = PROTECT_BUTTON_CONFIRM_LABEL;
+        protectSwitch.classList.add("is-confirming");
+        unprotectConfirmTimerId = window.setTimeout(() => {
+          unprotectConfirmTimerId = null;
+          resetUnprotectConfirm();
+        }, unprotectConfirmDurationMs);
+        return;
+      }
+      resetUnprotectConfirm();
+      if (protectSettings) {
+        protectSettings.update({ protect: false });
+      } else {
+        syncProtectSwitch(false);
+        syncClearButton();
+      }
+      return;
+    }
+    resetUnprotectConfirm();
+    if (protectSettings) {
+      protectSettings.update({ protect: true });
+    } else {
+      syncProtectSwitch(true);
+      syncClearButton();
+    }
   };
 
   const clearHideTimer = (): void => {
@@ -394,6 +516,7 @@ export function createDisplaySettingsMenu(
     }
 
     resetClearConfirm();
+    resetUnprotectConfirm();
 
     const targetToRestore = returnFocusTarget;
     returnFocusTarget = null;
@@ -460,7 +583,7 @@ export function createDisplaySettingsMenu(
   };
 
   const handleClearClick = (): void => {
-    if (disposed) {
+    if (disposed || clearButton.disabled || isProtected()) {
       return;
     }
     if (!clearConfirming) {
@@ -577,10 +700,17 @@ export function createDisplaySettingsMenu(
     syncStaySelection(next.animalsStay);
   });
 
+  const unsubscribeProtectSettings = protectSettings?.onChange((next) => {
+    resetUnprotectConfirm();
+    syncProtectSwitch(next.protect);
+    syncClearButton();
+  });
+
   gearButton.addEventListener("click", handleGearClick);
   closeButton.addEventListener("click", handleCloseClick);
   nameInput.addEventListener("input", handleNameInput);
   showQrSwitch.addEventListener("click", handleShowQrClick);
+  protectSwitch.addEventListener("click", handleProtectClick);
   clearButton.addEventListener("click", handleClearClick);
   menu.addEventListener("keydown", handleMenuKeyDown);
   window.addEventListener("mousemove", handleMouseActivity, { passive: true });
@@ -607,13 +737,16 @@ export function createDisplaySettingsMenu(
       disposed = true;
       clearHideTimer();
       resetClearConfirm();
+      resetUnprotectConfirm();
       unsubscribeSettings();
       unsubscribeShowQrSettings?.();
       unsubscribeStaySettings?.();
+      unsubscribeProtectSettings?.();
       gearButton.removeEventListener("click", handleGearClick);
       closeButton.removeEventListener("click", handleCloseClick);
       nameInput.removeEventListener("input", handleNameInput);
       showQrSwitch.removeEventListener("click", handleShowQrClick);
+      protectSwitch.removeEventListener("click", handleProtectClick);
       clearButton.removeEventListener("click", handleClearClick);
       for (const { button, handler } of stayButtonHandlers) {
         button.removeEventListener("click", handler);

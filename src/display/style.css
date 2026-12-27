@@ -519,6 +519,30 @@ html.qr-hidden .qr-card {
   font-weight: 600;
 }
 
+.protected-message {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 15;
+  margin: 0;
+  max-width: calc(100vw - 48px);
+  padding: 12px 20px;
+  border-radius: 12px;
+  background: rgba(7, 26, 52, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #f8fafc;
+  font-size: 1rem;
+  line-height: 1.4;
+  text-align: center;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.protected-message[hidden] {
+  display: none;
+}
+
 html.cursor-hidden,
 html.cursor-hidden *,
 body.cursor-hidden,
