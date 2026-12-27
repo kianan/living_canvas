@@ -62,7 +62,7 @@ it.each(["ice", "candy", "wreck"])(
         const next = driftAt(dot, frame / 60);
         const dy = (next.y - prev.y) * (id === "ice" ? 1 : -1);
         if (
-          !bounded(next, 0.004, 0.52) ||
+          !bounded(next, 0.0085, 0.65) ||
           dy === 0 ||
           (dy + 1) % 1 > 0.02 / 60 ||
           Math.abs(next.opacity - prev.opacity) > 0.4 / 60
@@ -102,7 +102,8 @@ it("twinkles within the brightness limit for a minute with one soft trail", () =
     const head = shootingStarAt(sky, time, 0);
     const opacity = head?.opacity ?? 0;
     if (opacity > 0 && !previous) runs++;
-    if (Math.abs(opacity - previous) > 0.4 / 60)
+    // One small trail that swells and fades over 2.5 s: soft, not a flash.
+    if (Math.abs(opacity - previous) > 0.65 / 60)
       throw Error("trail brightness");
     previous = opacity;
     if (head)
@@ -223,3 +224,16 @@ it.each(["drift", "twinkle", "glow"])(
     }
   },
 );
+
+it("keeps twinkling stars off the planet and the moon's ground", () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 40; i++) {
+    for (const { x, y } of createSky(random).stars) {
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThanOrEqual(1);
+      expect(y).toBeLessThanOrEqual(0.8);
+      expect(x < 0.31 && y > 0.06 && y < 0.46).toBe(false);
+    }
+  }
+});

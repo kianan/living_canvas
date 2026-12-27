@@ -6,8 +6,13 @@ export function createDrift(id: string, random: () => number) {
     phase: random(),
     speed: (snow ? 0.014 : 0.007) * (0.7 + random() * 0.6),
     sinking: snow,
-    radius: (dust ? 0.0012 : 0.002) + random() * 0.002,
-    opacity: (dust ? 0.14 : 0.36) + random() * 0.15,
+    // Snow has to be seen from the sofa; dust only just.
+    radius: dust
+      ? 0.002 + random() * 0.002
+      : snow
+        ? 0.0035 + random() * 0.005
+        : 0.003 + random() * 0.0035,
+    opacity: (dust ? 0.2 : snow ? 0.5 : 0.42) + random() * 0.15,
   }));
 }
 

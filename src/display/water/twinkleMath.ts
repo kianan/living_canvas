@@ -1,8 +1,22 @@
+// Stars stay in the sky: above the moon's ground, and not on the ringed planet
+// at the upper left of the picture.
+const SKY_BOTTOM = 0.8;
+const PLANET = { right: 0.31, top: 0.06, bottom: 0.46 };
+
+function starPlace(random: () => number) {
+  const x = random();
+  const y = random() * SKY_BOTTOM;
+  const onPlanet = x < PLANET.right && y > PLANET.top && y < PLANET.bottom;
+  return {
+    x: onPlanet ? PLANET.right + (x / PLANET.right) * (1 - PLANET.right) : x,
+    y,
+  };
+}
+
 export function createSky(random: () => number) {
   return {
     stars: Array.from({ length: 52 }, () => ({
-      x: random(),
-      y: random(),
+      ...starPlace(random),
       radius: 0.002 + random() * 0.0035,
       phase: random(),
       period: 3 + random() * 3,
@@ -39,6 +53,6 @@ export function shootingStarAt(sky: Sky, time: number, index: number) {
     x: sky.startX + distance * 0.28,
     y: sky.startY + distance * 0.16,
     radius: 0.003 + strength * 0.003,
-    opacity: 0.29 * strength * strength * Math.sin(Math.PI * progress) ** 2,
+    opacity: 0.5 * strength * strength * Math.sin(Math.PI * progress) ** 2,
   };
 }
