@@ -132,7 +132,7 @@ export function mountAccount(
       const { plan } = me.parse(await response.json());
       signedIn(session, plan === "premium" ? "Premium" : "Member");
     } catch {
-      if (session && showSignIn) signedIn(session);
+      if (session) signedIn(session);
       else guest(failure);
     }
   }
