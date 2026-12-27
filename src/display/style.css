@@ -458,6 +458,19 @@ html.qr-hidden .qr-card {
   background: rgba(185, 28, 28, 0.48);
 }
 
+.settings-danger-button:disabled,
+.settings-danger-button:disabled:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: rgba(248, 250, 252, 0.55);
+  cursor: default;
+}
+
+.settings-switch.is-confirming {
+  background: rgba(220, 38, 38, 0.4);
+  border-color: #fecaca;
+}
+
 .settings-danger-button.is-confirming {
   background: #dc2626;
   border-color: #fecaca;
@@ -517,6 +530,30 @@ html.qr-hidden .qr-card {
 .stats-value {
   color: #ffffff;
   font-weight: 600;
+}
+
+.protected-message {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 15;
+  margin: 0;
+  max-width: calc(100vw - 48px);
+  padding: 12px 20px;
+  border-radius: 12px;
+  background: rgba(7, 26, 52, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #f8fafc;
+  font-size: 1rem;
+  line-height: 1.4;
+  text-align: center;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.protected-message[hidden] {
+  display: none;
 }
 
 html.cursor-hidden,

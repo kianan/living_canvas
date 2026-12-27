@@ -3,6 +3,7 @@ import { z } from "zod";
 export const DISPLAY_SETTINGS_STORAGE_KEY = "lc.displaySettings";
 export const ANIMALS_STAY_STORAGE_KEY = "lc.animalsStay";
 export const SHOW_QR_STORAGE_KEY = "lc.showQr";
+export const PROTECT_STORAGE_KEY = "lc.protect";
 export const MAX_AQUARIUM_NAME_LENGTH = 30;
 export const DEFAULT_AQUARIUM_HEADING = "Aquarium";
 
@@ -23,6 +24,23 @@ export const DEFAULT_SHOW_QR_SETTINGS: Readonly<ShowQrSettings> = Object.freeze(
     showQr: true,
   },
 );
+
+export const protectSchema = z.boolean();
+
+export const protectSettingsFieldSchemas = {
+  protect: protectSchema,
+};
+
+export const protectSettingsSchema = z.object(protectSettingsFieldSchemas);
+
+export type ProtectSettings = z.infer<typeof protectSettingsSchema>;
+
+export type ProtectSettingsStore = SettingsStore<ProtectSettings>;
+
+export const DEFAULT_PROTECT_SETTINGS: Readonly<ProtectSettings> =
+  Object.freeze({
+    protect: false,
+  });
 
 export const ANIMALS_STAY_OPTIONS = [
   { value: "full", label: "Until the tank is full", durationMs: null },
@@ -368,5 +386,35 @@ export function createShowQrSettingsStore(
     storageKey: SHOW_QR_STORAGE_KEY,
     schemas: showQrSettingsFieldSchemas,
     defaults: DEFAULT_SHOW_QR_SETTINGS,
+  });
+}
+
+export function parseProtectSettings(raw: unknown): ProtectSettings {
+  return parseSettingsObject(
+    raw,
+    protectSettingsFieldSchemas,
+    DEFAULT_PROTECT_SETTINGS,
+  );
+}
+
+export function loadProtectSettings(
+  storage: SettingsStorage = getSafeSettingsStorage(),
+): ProtectSettings {
+  return loadSettingsFromStorage(
+    storage,
+    PROTECT_STORAGE_KEY,
+    protectSettingsFieldSchemas,
+    DEFAULT_PROTECT_SETTINGS,
+  );
+}
+
+export function createProtectSettingsStore(
+  storage: SettingsStorage = getSafeSettingsStorage(),
+): ProtectSettingsStore {
+  return createSettingsStore({
+    storage,
+    storageKey: PROTECT_STORAGE_KEY,
+    schemas: protectSettingsFieldSchemas,
+    defaults: DEFAULT_PROTECT_SETTINGS,
   });
 }
