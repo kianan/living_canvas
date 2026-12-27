@@ -112,7 +112,7 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 |---|---|---|
 | member-01 ✅ | Google sign-in for the project | — |
 | member-02 ✅ | Plans and tanks in the database | — |
-| member-03 🤖 | Sign in on the big screen | member-01, member-02 |
+| member-03 ✅ | Sign in on the big screen | member-01, member-02 |
 | member-04 🤖 | My aquariums | member-03 |
 | member-05 🧑🤖 | Protect the aquariums from before | member-02 |
 | member-06 🤖 | As many animals as the plan allows | member-04, member-05 |
@@ -146,7 +146,7 @@ Goal: small comforts for the family. The tickets don't depend on each other, exc
 | finish-01 ✅ | Protect this aquarium | — |
 | finish-02 ✅ | Surprise me | — |
 | finish-03 🤖 | Keep my picture | — |
-| finish-04 🤖🧑 | An icon on the home screen | — |
+| finish-04 ✅🧑 | An icon on the home screen | — |
 | finish-05 🤖 | A photo of the aquarium | finish-01 |
 | finish-06 ✅ | Open an aquarium by its link | finish-01 |
 | finish-07 ✅🧑 | Full screen with one tap (works on the Samsung projector?) | — |
