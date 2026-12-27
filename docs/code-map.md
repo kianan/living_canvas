@@ -28,6 +28,7 @@ A unit test checks that every path here exists. If you add, move or split a file
 | Names under the animals | `src/display/nameTag.ts` (where), `src/display/nameTagTexture.ts` (drawing) |
 | Backdrops: list and storage, the panel | `src/display/backdrop.ts`, `src/display/backdropPanel.ts`; pictures and colors: `public/themes/aquarium/theme.json` |
 | Moving scenery: rays, bubbles, floor, seaweed | `src/display/water/index.ts`; one file per effect plus `…Math.ts`; names, colors, sizes: `src/display/water/types.ts` |
+| Painted backdrop effects | `src/display/water/drift.ts`, `src/display/water/twinkle.ts`, `src/display/water/glow.ts` and their adjacent `…Math.ts` files. Shared renderer in `src/display/water/softSpots.ts`. Tests in `src/display/water/pictureEffects.test.ts` and `e2e/display-picture-effects.spec.ts` |
 | Settings: the menu, the saved values, when the round buttons show | `src/display/settingsMenu.ts`, `src/display/settings.ts`, `src/display/settingsVisibility.ts` |
 | Google sign-in (hidden now) | `src/display/account.ts`, `src/display/showSignIn.ts` |
 | Opening an aquarium by its link, "Protect" | `src/display/openByLink.ts` |

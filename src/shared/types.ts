@@ -29,6 +29,17 @@ const backdropSchema = z.object({
   top: hexColorSchema,
   bottom: hexColorSchema,
   scenery: z.array(z.string()),
+  lights: z
+    .array(
+      z.object({
+        x: z.number().min(0).max(1),
+        y: z.number().min(0).max(1),
+        radius: z.number().positive().max(1),
+        opacity: z.number().min(0).max(1),
+      }),
+    )
+    .max(3)
+    .optional(),
   palette: z
     .strictObject({
       rayColor: hexColorSchema,
@@ -42,6 +53,9 @@ const backdropSchema = z.object({
       seaweedBackTip: hexColorSchema,
       seaweedFrontBase: hexColorSchema,
       seaweedFrontTip: hexColorSchema,
+      driftColor: hexColorSchema,
+      starColor: hexColorSchema,
+      glowColor: hexColorSchema,
       bubbleRim: hexColorSchema,
     })
     .partial()

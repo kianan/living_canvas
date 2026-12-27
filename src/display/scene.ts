@@ -935,6 +935,9 @@ export class DisplayScene {
         texture.colorSpace = THREE.SRGBColorSpace;
         texture.needsUpdate = true;
         this.replaceBackground(texture, img);
+        if (this.backdrop.lights) {
+          this.waterScenery.resize(this.getWaterViewport());
+        }
       };
       img.onerror = () => {
         this.pendingImage = null;
@@ -2339,6 +2342,14 @@ export class DisplayScene {
       aspect: width / height,
       cameraZ: this.camera.position.z,
       cameraFovDeg: this.camera.fov,
+      crop: this.picture && !this.pendingImage && this.backgroundTexture
+        ? {
+            x: this.backgroundTexture.offset.x,
+            y: this.backgroundTexture.offset.y,
+            width: this.backgroundTexture.repeat.x,
+            height: this.backgroundTexture.repeat.y,
+          }
+        : undefined,
     };
   }
 

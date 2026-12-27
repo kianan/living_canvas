@@ -1,6 +1,9 @@
 import type * as THREE from "three";
 import type { Backdrop } from "../../shared/types";
 import { BubblesEffect } from "./bubbles";
+import { DriftEffect } from "./drift";
+import { GlowEffect } from "./glow";
+import { TwinkleEffect } from "./twinkle";
 import { FloorEffect } from "./floor";
 import { RaysEffect } from "./rays";
 import { SeaweedEffect } from "./seaweed";
@@ -62,6 +65,25 @@ export class WaterScenery {
 
     for (const name of this.activeNames) {
       switch (name) {
+        case "drift":
+          effects.push(
+            new DriftEffect(scene, palette, view, options, backdrop.id),
+          );
+          break;
+        case "twinkle":
+          effects.push(new TwinkleEffect(scene, palette, view, options));
+          break;
+        case "glow":
+          effects.push(
+            new GlowEffect(
+              scene,
+              palette,
+              view,
+              options,
+              backdrop.lights ?? [],
+            ),
+          );
+          break;
         case "rays":
           rays = new RaysEffect(scene, palette, view, {
             includeShimmer: this.hasFloorEffect,
