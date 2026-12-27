@@ -458,6 +458,19 @@ html.qr-hidden .qr-card {
   background: rgba(185, 28, 28, 0.48);
 }
 
+.settings-danger-button:disabled,
+.settings-danger-button:disabled:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: rgba(248, 250, 252, 0.55);
+  cursor: default;
+}
+
+.settings-switch.is-confirming {
+  background: rgba(220, 38, 38, 0.4);
+  border-color: #fecaca;
+}
+
 .settings-danger-button.is-confirming {
   background: #dc2626;
   border-color: #fecaca;
