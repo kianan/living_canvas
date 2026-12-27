@@ -5,6 +5,24 @@
     "top": "#1b7fbd",
     "bottom": "#08294d"
   },
+  "backdrops": [
+    {
+      "id": "lagoon",
+      "name": "Blue lagoon",
+      "top": "#1b7fbd",
+      "bottom": "#08294d",
+      "scenery": ["rays", "floor", "seaweed", "bubbles"]
+    },
+    {
+      "id": "candy",
+      "name": "Candy sea",
+      "image": "candy.webp",
+      "top": "#8bcde5",
+      "bottom": "#b486bc",
+      "scenery": ["rays", "bubbles"],
+      "palette": { "rayColor": "#fff1d9", "bubbleRim": "#fff2fa" }
+    }
+  ],
   "maxOnScreen": 40,
   "motion": "swim",
   "templates": [

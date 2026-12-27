@@ -19,6 +19,37 @@ export const displayLookSchema = z.enum(["flat", "puffy"]);
 
 export type DisplayLook = z.infer<typeof displayLookSchema>;
 
+const backdropSchema = z.object({
+  id: idSchema,
+  name: z.string().trim().min(1),
+  image: z
+    .string()
+    .regex(/^[A-Za-z0-9-]+\.webp$/)
+    .optional(),
+  top: hexColorSchema,
+  bottom: hexColorSchema,
+  scenery: z.array(z.string()),
+  palette: z
+    .strictObject({
+      rayColor: hexColorSchema,
+      shimmerColor: hexColorSchema,
+      sandTop: hexColorSchema,
+      sandBottom: hexColorSchema,
+      sandBack: hexColorSchema,
+      stoneLight: hexColorSchema,
+      stoneDark: hexColorSchema,
+      seaweedBackBase: hexColorSchema,
+      seaweedBackTip: hexColorSchema,
+      seaweedFrontBase: hexColorSchema,
+      seaweedFrontTip: hexColorSchema,
+      bubbleRim: hexColorSchema,
+    })
+    .partial()
+    .optional(),
+});
+
+export type Backdrop = z.infer<typeof backdropSchema>;
+
 export const themeManifestSchema = z
   .object({
     name: idSchema,
@@ -38,6 +69,14 @@ export const themeManifestSchema = z
     sentMessages: z.record(idSchema, z.string().min(1)).optional(),
     look: displayLookSchema.optional(),
     scenery: z.array(z.string()).optional(),
+    backdrops: z
+      .array(backdropSchema)
+      .min(1)
+      .refine(
+        (list) => new Set(list.map((item) => item.id)).size === list.length,
+        "expected unique backdrop ids",
+      )
+      .optional(),
   })
   .refine(
     ({ templates, unlockOrder }) => {

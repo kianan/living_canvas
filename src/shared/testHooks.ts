@@ -8,6 +8,9 @@ export interface DisplayRendererInfo {
 }
 
 export interface DisplaySceneryInfo {
+  readonly backdropId: string;
+  readonly imageLoaded: boolean;
+  readonly imageLoading: boolean;
   readonly active: readonly string[];
   readonly floorTopFraction: number | null;
   readonly floorBottomFraction: number | null;

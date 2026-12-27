@@ -1,18 +1,28 @@
 import type * as THREE from "three";
-import type { DisplaySceneryInfo } from "../../shared/testHooks";
-import type { ThemeManifest } from "../../shared/types";
+import type { Backdrop } from "../../shared/types";
 import { BubblesEffect } from "./bubbles";
 import { FloorEffect } from "./floor";
 import { RaysEffect } from "./rays";
 import { SeaweedEffect } from "./seaweed";
 import {
   deriveWaterPalette,
+  parseHexRgb,
+  type WaterPalette,
   FLOOR_MAX_HEIGHT_FRACTION,
   resolveSceneryList,
   type SceneryName,
   type WaterEffect,
   type WaterViewport,
 } from "./types";
+
+// A backdrop can be revisited many times, including on context restoration.
+const warnedEffects = new Set<string>();
+
+function warnOnce(message: string): void {
+  if (warnedEffects.has(message)) return;
+  warnedEffects.add(message);
+  console.warn(message);
+}
 
 export class WaterScenery {
   private readonly activeNames: readonly SceneryName[];
@@ -26,19 +36,24 @@ export class WaterScenery {
 
   constructor(
     scene: THREE.Scene,
-    theme: Readonly<ThemeManifest>,
+    backdrop: Readonly<Backdrop>,
     view: Readonly<WaterViewport>,
-    options: { readonly reducedMotion: boolean; readonly random?: () => number },
+    options: {
+      readonly reducedMotion: boolean;
+      readonly random?: () => number;
+    },
   ) {
     this.reducedMotion = options.reducedMotion;
-    this.activeNames = resolveSceneryList(theme.scenery);
+    this.activeNames = resolveSceneryList(backdrop.scenery, warnOnce).filter(
+      (name) => !backdrop.image || (name !== "floor" && name !== "seaweed"),
+    );
     const activeSet = new Set<SceneryName>(this.activeNames);
     this.hasFloorEffect = activeSet.has("floor");
 
-    const palette = deriveWaterPalette(
-      theme.background.top,
-      theme.background.bottom,
-    );
+    const palette = { ...deriveWaterPalette(backdrop.top, backdrop.bottom) };
+    for (const [key, color] of Object.entries(backdrop.palette ?? {})) {
+      palette[key as keyof WaterPalette] = parseHexRgb(color);
+    }
 
     const effects: WaterEffect[] = [];
     let rays: RaysEffect | null = null;
@@ -131,7 +146,7 @@ export class WaterScenery {
     this.bubblesEffect?.maybeEmitFromAnimal(x, y, z);
   }
 
-  getInfo(): DisplaySceneryInfo {
+  getInfo() {
     const coverage = this.seaweedEffect?.getCoverage() ?? null;
     return {
       active: [...this.activeNames],

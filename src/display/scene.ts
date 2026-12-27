@@ -10,6 +10,7 @@ import type {
   DisplayTestHook,
 } from "../shared/testHooks";
 import type {
+  Backdrop,
   DisplayLook,
   Drawing,
   TemplateFacing,
@@ -22,6 +23,7 @@ import {
   BODY_WAVE_Z_SCALE,
   stepWavePhase,
 } from "./bodyWave";
+import { backdropCrop, backdropUrl } from "./backdrop";
 import { crowdScale, easeCrowdScale } from "./crowd";
 import { resolveDisplayLook } from "./look";
 import {
@@ -748,11 +750,13 @@ export function isWebGL2Available(): boolean {
 }
 
 export class DisplayScene {
-  private readonly theme: ThemeManifest;
+  private backdrop: Backdrop;
+  private pendingImage: HTMLImageElement | null = null;
+  private picture: HTMLImageElement | null = null;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: THREE.WebGLRenderer;
-  private backgroundTexture: THREE.CanvasTexture | null;
+  private backgroundTexture: THREE.Texture | null = null;
   private waterScenery: WaterScenery;
   private readonly themeName: string;
   private readonly themeMotion: string;
@@ -804,9 +808,10 @@ export class DisplayScene {
   constructor(
     container: HTMLElement,
     theme: ThemeManifest,
+    backdrop: Backdrop,
     options?: DisplaySceneOptions,
   ) {
-    this.theme = theme;
+    this.backdrop = backdrop;
     this.themeName = theme.name;
     this.themeMotion = theme.motion;
     this.stayDurationMs = options?.stayDurationMs ?? null;
@@ -848,24 +853,6 @@ export class DisplayScene {
     this.renderer.setSize(width, height);
 
     this.scene = new THREE.Scene();
-    const bg = createGradientBackground(
-      theme.background.top,
-      theme.background.bottom,
-    );
-    if (bg instanceof THREE.CanvasTexture) {
-      this.backgroundTexture = bg;
-      this.scene.background = bg;
-    } else {
-      this.backgroundTexture = null;
-      this.scene.background = bg;
-    }
-
-    const fogColor = new THREE.Color(theme.background.top).lerp(
-      new THREE.Color(theme.background.bottom),
-      0.55,
-    );
-    this.scene.fog = new THREE.Fog(fogColor, FOG_NEAR, FOG_FAR);
-
     this.camera = new THREE.PerspectiveCamera(
       CAMERA_FOV,
       width / height,
@@ -876,12 +863,7 @@ export class DisplayScene {
     this.camera.lookAt(0, 0, 0);
     this.camera.updateMatrixWorld();
 
-    this.waterScenery = new WaterScenery(
-      this.scene,
-      theme,
-      this.getWaterViewport(),
-      { reducedMotion: this.reducedMotion },
-    );
+    this.waterScenery = this.buildBackdrop();
 
     container.prepend(this.renderer.domElement);
     this.statsOverlay = isStatsEnabled(window.location.search)
@@ -902,6 +884,67 @@ export class DisplayScene {
     this.renderer.render(this.scene, this.camera);
     this.updateStatsOverlay(performance.now(), true);
     this.rafId = window.requestAnimationFrame(this.tick);
+  }
+
+  setBackdrop(backdrop: Backdrop): void {
+    if (this.disposed || this.backdrop.id === backdrop.id) return;
+    this.backdrop = backdrop;
+    if (this.contextLost) return;
+    this.waterScenery.dispose();
+    this.waterScenery = this.buildBackdrop();
+    this.applyQualitySettings(false);
+  }
+
+  private replaceBackground(background: THREE.Texture | THREE.Color, picture: HTMLImageElement | null): void {
+    this.backgroundTexture?.dispose();
+    this.backgroundTexture = background instanceof THREE.Texture ? background : null;
+    this.scene.background = background;
+    this.picture = picture;
+    this.cropBackground();
+  }
+
+  private cropBackground(): void {
+    if (!this.picture || !this.backgroundTexture) return;
+    const crop = backdropCrop(this.picture.naturalWidth / this.picture.naturalHeight, this.camera.aspect);
+    this.backgroundTexture.repeat.set(crop.width, crop.height);
+    this.backgroundTexture.offset.set(crop.x, crop.y);
+  }
+
+  private cancelImage(): void {
+    if (!this.pendingImage) return;
+    this.pendingImage.onload = this.pendingImage.onerror = null;
+    this.pendingImage.removeAttribute("src");
+    this.pendingImage = null;
+  }
+
+  private buildBackdrop(): WaterScenery {
+    const { top, bottom, image } = this.backdrop;
+    const fogColor = new THREE.Color(top).lerp(new THREE.Color(bottom), 0.55);
+    this.scene.fog = new THREE.Fog(fogColor, FOG_NEAR, FOG_FAR);
+    this.cancelImage();
+    const showGradient = () => this.replaceBackground(createGradientBackground(top, bottom), null);
+    // Keep a previous painting until its replacement loads or fails.
+    if (!image || !this.picture) showGradient();
+    if (image) {
+      const img = new Image();
+      this.pendingImage = img;
+      img.onload = () => {
+        this.pendingImage = null;
+        img.onload = img.onerror = null;
+        const texture = new THREE.Texture(img);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.needsUpdate = true;
+        this.replaceBackground(texture, img);
+      };
+      img.onerror = () => {
+        this.pendingImage = null;
+        if (this.picture) showGradient();
+      };
+      img.src = backdropUrl(this.themeName, image);
+    }
+    return new WaterScenery(this.scene, this.backdrop, this.getWaterViewport(), {
+      reducedMotion: this.reducedMotion,
+    });
   }
 
   async addDrawing(
@@ -1409,7 +1452,12 @@ export class DisplayScene {
   }
 
   sceneryInfo(): DisplaySceneryInfo {
-    return this.waterScenery.getInfo();
+    return {
+      ...this.waterScenery.getInfo(),
+      backdropId: this.backdrop.id,
+      imageLoaded: !!this.picture && !this.pendingImage,
+      imageLoading: !!this.pendingImage,
+    };
   }
 
   frameStats(): DisplayFrameStats {
@@ -1481,6 +1529,8 @@ export class DisplayScene {
     this.clear();
     this.nameTagPool.disposeAll();
     this.waterScenery.dispose();
+    this.cancelImage();
+    this.picture = null;
     this.scene.background = null;
     this.backgroundTexture?.dispose();
     this.renderer.dispose();
@@ -2303,7 +2353,7 @@ export class DisplayScene {
       minDepthZ: MIN_DEPTH_Z,
       maxDepthZ: MAX_DEPTH_Z,
       viewportMargin: VIEWPORT_MARGIN,
-      floorFraction: this.waterScenery.hasFloor()
+      floorFraction: this.backdrop.image || this.waterScenery.hasFloor()
         ? FLOOR_MAX_HEIGHT_FRACTION
         : 0,
       qrRect,
@@ -2395,6 +2445,8 @@ export class DisplayScene {
     // dispose listeners against the restored context and logs INVALID_OPERATION on WebKit.
     this.clearSplashes();
 
+    this.cancelImage();
+    this.picture = null;
     this.scene.background = null;
     if (this.backgroundTexture) {
       this.backgroundTexture.dispose();
@@ -2435,24 +2487,7 @@ export class DisplayScene {
   }
 
   private rebuildAfterContextRestore(): void {
-    const bg = createGradientBackground(
-      this.theme.background.top,
-      this.theme.background.bottom,
-    );
-    if (bg instanceof THREE.CanvasTexture) {
-      this.backgroundTexture = bg;
-      this.scene.background = bg;
-    } else {
-      this.backgroundTexture = null;
-      this.scene.background = bg;
-    }
-
-    this.waterScenery = new WaterScenery(
-      this.scene,
-      this.theme,
-      this.getWaterViewport(),
-      { reducedMotion: this.reducedMotion },
-    );
+    this.waterScenery = this.buildBackdrop();
 
     const allEntries = [...this.fishEntries, ...this.leavingEntries];
     for (const entry of allEntries) {
@@ -2627,6 +2662,7 @@ export class DisplayScene {
     const height = Math.max(1, window.innerHeight);
 
     this.camera.aspect = width / height;
+    this.cropBackground();
     this.camera.updateProjectionMatrix();
     this.qrRectDirty = true;
     this.renderer.setPixelRatio(this.getTargetPixelRatio());
@@ -2941,6 +2977,7 @@ export class DisplayScene {
 export function createDisplayScene(
   container: HTMLElement,
   theme: ThemeManifest,
+  backdrop: Backdrop,
   options?: DisplaySceneOptions,
 ): DisplayScene | null {
   if (!isWebGL2Available()) {
@@ -2948,7 +2985,7 @@ export function createDisplayScene(
   }
 
   try {
-    return new DisplayScene(container, theme, options);
+    return new DisplayScene(container, theme, backdrop, options);
   } catch {
     return null;
   }

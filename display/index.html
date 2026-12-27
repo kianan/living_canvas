@@ -25,6 +25,16 @@
     </style>
     <script>
       try {
+        const saved = JSON.parse(localStorage.getItem("lc.backdrop") || "null");
+        const hex = /^#(?:[a-f0-9]{3}|[a-f0-9]{6})$/i;
+        if (hex.test(saved?.top) && hex.test(saved?.bottom)) {
+          document.documentElement.style.setProperty("--water-top", saved.top);
+          document.documentElement.style.setProperty("--water-bottom", saved.bottom);
+        }
+      } catch {
+        // The manifest supplies the default colors.
+      }
+      try {
         const raw = window.localStorage.getItem("lc.showQr");
         if (raw !== null) {
           const parsed = JSON.parse(raw);

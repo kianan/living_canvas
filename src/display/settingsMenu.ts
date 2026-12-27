@@ -1,3 +1,5 @@
+import type { Backdrop } from "../shared/types";
+import { createBackdropPanel } from "./backdropPanel";
 import { createFullscreenButton } from "./fullscreenButton";
 import {
   ANIMALS_STAY_OPTIONS,
@@ -48,6 +50,8 @@ export interface DisplaySettingsMenuOptions {
 }
 
 export interface DisplaySettingsMenu {
+  setBackdrops(theme: string, list: Backdrop[], current: Backdrop, onChoose: (item: Backdrop) => void): void;
+  nextBackdrop(): void;
   isOpen(): boolean;
   isGearShown(): boolean;
   open(returnFocusTo?: HTMLElement | null): void;
@@ -140,6 +144,7 @@ export function createDisplaySettingsMenu(
 
   let visibilityState: GearVisibilityState = createGearVisibilityState();
   let gearShown = false;
+  let picker: ReturnType<typeof createBackdropPanel> | undefined;
   let hideTimerId: number | null = null;
   let clearConfirmTimerId: number | null = null;
   let clearConfirming = false;
@@ -451,31 +456,32 @@ export function createDisplaySettingsMenu(
     }
   };
 
+  const setButtonVisibility = (button: HTMLButtonElement): void => {
+    button.classList.toggle("is-visible", gearShown);
+    button.tabIndex = gearShown ? 0 : -1;
+    if (gearShown) {
+      button.removeAttribute("aria-hidden");
+    } else {
+      if (document.activeElement === button) button.blur();
+      button.setAttribute("aria-hidden", "true");
+    }
+  };
+
   const syncGearVisibility = (): void => {
     clearHideTimer();
-    if (disposed) {
-      return;
-    }
+    if (disposed) return;
 
     const nowMs = performance.now();
-    const shouldShow = isGearVisible(visibilityState, nowMs, revealDurationMs);
-
+    const pinned = picker?.isOpen();
+    const shouldShow =
+      pinned || isGearVisible(visibilityState, nowMs, revealDurationMs);
     if (shouldShow !== gearShown) {
       gearShown = shouldShow;
-      gearButton.classList.toggle("is-visible", gearShown);
-      if (gearShown) {
-        gearButton.tabIndex = 0;
-        gearButton.removeAttribute("aria-hidden");
-      } else {
-        gearButton.tabIndex = -1;
-        gearButton.setAttribute("aria-hidden", "true");
-        if (document.activeElement === gearButton) {
-          gearButton.blur();
-        }
-      }
+      setButtonVisibility(gearButton);
+      if (picker) setButtonVisibility(picker.button);
     }
 
-    if (gearShown && !visibilityState.menuOpen) {
+    if (gearShown && !pinned && !visibilityState.menuOpen) {
       const remaining = remainingGearVisibleMs(
         visibilityState,
         nowMs,
@@ -503,6 +509,7 @@ export function createDisplaySettingsMenu(
       return;
     }
 
+    picker?.close();
     if (returnFocusTo !== undefined) {
       returnFocusTarget = returnFocusTo;
     } else {
@@ -764,6 +771,17 @@ export function createDisplaySettingsMenu(
   document.addEventListener("click", handleDocumentClick);
 
   return {
+    setBackdrops(theme, list, current, onChoose) {
+      picker?.dispose();
+      picker = createBackdropPanel(gearButton, theme, list, current, onChoose, open => {
+        if (open) close();
+        revealGear();
+      });
+      setButtonVisibility(picker.button);
+    },
+    nextBackdrop() {
+      picker?.next();
+    },
     isOpen(): boolean {
       return visibilityState.menuOpen;
     },
@@ -803,6 +821,7 @@ export function createDisplaySettingsMenu(
       window.removeEventListener("pointerdown", handlePointerDown);
       window.removeEventListener("pointerup", handlePointerUp);
       document.removeEventListener("click", handleDocumentClick);
+      picker?.dispose();
       gearButton.remove();
       menu.remove();
     },

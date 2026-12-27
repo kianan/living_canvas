@@ -1,3 +1,5 @@
+import { readBackdrop, saveBackdrop } from "./backdrop";
+import type { Backdrop } from "../shared/types";
 import "./style.css";
 import { toDataURL } from "qrcode";
 import { startAnalytics } from "../shared/analytics";
@@ -160,10 +162,24 @@ async function initTheme(target: HTMLElement): Promise<void> {
       return;
     }
     target.textContent = theme.title;
-    document.body.style.background = `linear-gradient(180deg, ${theme.background.top} 0%, ${theme.background.bottom} 100%)`;
+    // Keep legacy scenery overrides for the original, code-drawn lagoon.
+    const lagoon = theme.backdrops?.find(item => item.id === "lagoon" && !item.image);
+    if (lagoon && theme.scenery) lagoon.scenery = theme.scenery;
+    const initial = readBackdrop(theme, storage);
+    function paintPage(item: Backdrop) {
+      document.body.style.background = `linear-gradient(180deg, ${item.top} 0%, ${item.bottom} 100%)`;
+    }
+    paintPage(initial);
+    if (theme.backdrops) {
+      settingsMenu.setBackdrops(theme.name, theme.backdrops, initial, item => {
+        paintPage(item);
+        activeScene?.setBackdrop(item);
+        saveBackdrop(storage, item);
+      });
+    }
 
     activeScene?.dispose();
-    activeScene = createDisplayScene(document.body, theme, {
+    activeScene = createDisplayScene(document.body, theme, initial, {
       stayDurationMs: getAnimalsStayDurationMs(
         staySettingsStore.get().animalsStay,
       ),
@@ -487,6 +503,8 @@ const handleKeyDown = (event: KeyboardEvent): void => {
       return;
     }
     void startNewTank();
+  } else if (key === "b") {
+    settingsMenu.nextBackdrop();
   } else if (key === "l") {
     activeScene?.toggleLook();
   } else if (key === "f") {
