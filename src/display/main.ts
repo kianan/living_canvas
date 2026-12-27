@@ -5,9 +5,13 @@ import { getPageMeta } from "../shared/pages";
 import {
   buildJoinUrl,
   getOrCreateSessionId,
+  getStoredSessionId,
   newSession,
+  readSessionIdFromSearch,
+  setSessionId,
   type SessionStorage,
 } from "../shared/session";
+import { decideSession } from "./openByLink";
 import { isTestMode, registerTestHooks } from "../shared/testHooks";
 import { loadTheme } from "../shared/theme";
 import { getTransport } from "../shared/transport";
@@ -55,6 +59,9 @@ if (!themeTitle) {
 export const PROTECTED_MESSAGE_TEXT =
   "This aquarium is protected. You can change that in Settings.";
 export const PROTECTED_MESSAGE_DURATION_MS = 3_000;
+export const LINK_PROTECTED_MESSAGE_TEXT =
+  "This screen is protected. Switch that off in Settings to open another aquarium.";
+export const LINK_PROTECTED_MESSAGE_DURATION_MS = 5_000;
 
 const protectedMessage = document.createElement("p");
 protectedMessage.className = "protected-message";
@@ -74,7 +81,11 @@ function hideProtectedMessage(): void {
   protectedMessage.hidden = true;
 }
 
-function showProtectedMessage(): void {
+function showProtectedMessage(
+  text: string = PROTECTED_MESSAGE_TEXT,
+  durationMs: number = PROTECTED_MESSAGE_DURATION_MS,
+): void {
+  protectedMessage.textContent = text;
   protectedMessage.hidden = false;
   if (protectedMessageTimerId !== null) {
     window.clearTimeout(protectedMessageTimerId);
@@ -82,7 +93,7 @@ function showProtectedMessage(): void {
   protectedMessageTimerId = window.setTimeout(() => {
     protectedMessageTimerId = null;
     protectedMessage.hidden = true;
-  }, PROTECTED_MESSAGE_DURATION_MS);
+  }, durationMs);
 }
 
 function showWebGLFallback(): void {
@@ -350,7 +361,54 @@ if (isTestMode()) {
   registerTestHooks({ transport: getTransport() });
 }
 
-void applySession(getOrCreateSessionId(storage));
+function stripSessionParamFromAddress(): void {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has("s")) {
+    return;
+  }
+  params.delete("s");
+  const query = params.toString();
+  const url =
+    window.location.pathname +
+    (query ? `?${query}` : "") +
+    window.location.hash;
+  window.history.replaceState(null, "", url);
+}
+
+function resolveInitialSessionId(): string {
+  const hasSessionParam = new URLSearchParams(window.location.search).has("s");
+  // The server's folders use small letters; a link may have been typed in capitals.
+  const linkId =
+    readSessionIdFromSearch(window.location.search)?.toLowerCase() ?? null;
+  if (hasSessionParam) {
+    stripSessionParamFromAddress();
+  }
+  if (linkId === null) {
+    // No `s`, or a broken one (already removed above): as before.
+    return getOrCreateSessionId(storage);
+  }
+  const storedId = getStoredSessionId(storage);
+  const decision = decideSession({
+    linkId,
+    storedId,
+    isProtected: protectSettingsStore.get().protect,
+  });
+  if (decision.sessionId === null) {
+    return getOrCreateSessionId(storage);
+  }
+  if (decision.sessionId !== storedId) {
+    setSessionId(storage, decision.sessionId);
+  }
+  if (decision.showProtectedMessage) {
+    showProtectedMessage(
+      LINK_PROTECTED_MESSAGE_TEXT,
+      LINK_PROTECTED_MESSAGE_DURATION_MS,
+    );
+  }
+  return decision.sessionId;
+}
+
+void applySession(resolveInitialSessionId());
 
 const handleKeyDown = (event: KeyboardEvent): void => {
   if (event.key === "Escape" && settingsMenu.isOpen()) {
