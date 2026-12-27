@@ -32,6 +32,7 @@ import {
 } from "./settings";
 import { createDisplaySettingsMenu } from "./settingsMenu";
 import { isTypingTarget } from "./settingsVisibility";
+import { signInShown } from "./showSignIn";
 import { DisplayTankSync } from "./tankSync";
 import { createWakeLockController } from "./wakeLock";
 
@@ -326,7 +327,9 @@ const unsubscribeProtectSettings = protectSettingsStore.onChange((next) => {
   }
 });
 
+const showSignIn = cloud && signInShown(storage);
 const account = cloud ? document.createElement("section") : undefined;
+if (account) account.hidden = !showSignIn;
 let accountLoaded = false;
 let resetAccount: (() => void) | undefined;
 function loadAccount() {
@@ -337,19 +340,20 @@ function loadAccount() {
       resetAccount = mountAccount(
         account,
         callback,
+        showSignIn,
         startNewTank,
         () => protectSettingsStore.get().protect,
       );
     })
     .catch(() => {
       accountLoaded = false;
-      account.textContent = "Couldn't sign in. Try again.";
+      if (showSignIn) account.textContent = "Couldn't sign in. Try again.";
     });
 }
 
 const settingsMenu = createDisplaySettingsMenu({
   account,
-  onOpen: loadAccount,
+  onOpen: showSignIn || callback ? loadAccount : undefined,
   onClose: () => resetAccount?.(),
   container: document.body,
   settings: settingsStore,
