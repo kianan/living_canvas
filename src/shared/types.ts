@@ -19,23 +19,47 @@ export const displayLookSchema = z.enum(["flat", "puffy"]);
 
 export type DisplayLook = z.infer<typeof displayLookSchema>;
 
-export const themeManifestSchema = z.object({
-  name: idSchema,
-  title: z.string().min(1),
-  background: z.object({
-    top: hexColorSchema,
-    bottom: hexColorSchema,
-  }),
-  maxOnScreen: z.number().int().positive(),
-  motion: z.string().min(1),
-  templates: z.array(idSchema).min(1),
-  names: z.record(idSchema, z.string().min(1)).optional(),
-  /** Shown while coloring, for templates whose chooser card is only called "Fish N". */
-  species: z.record(idSchema, z.string().min(1)).optional(),
-  /** What the coloring page says after an animal was sent; the default is used without an entry. */
-  sentMessages: z.record(idSchema, z.string().min(1)).optional(),
-  look: displayLookSchema.optional(),
-  scenery: z.array(z.string()).optional(),
+export const themeManifestSchema = z
+  .object({
+    name: idSchema,
+    title: z.string().min(1),
+    background: z.object({
+      top: hexColorSchema,
+      bottom: hexColorSchema,
+    }),
+    maxOnScreen: z.number().int().positive(),
+    motion: z.string().min(1),
+    templates: z.array(idSchema).min(1),
+    unlockOrder: z.array(idSchema).optional(),
+    names: z.record(idSchema, z.string().min(1)).optional(),
+    /** Shown while coloring, for templates whose chooser card is only called "Fish N". */
+    species: z.record(idSchema, z.string().min(1)).optional(),
+    /** What the coloring page says after an animal was sent; the default is used without an entry. */
+    sentMessages: z.record(idSchema, z.string().min(1)).optional(),
+    look: displayLookSchema.optional(),
+    scenery: z.array(z.string()).optional(),
+  })
+  .refine(
+    ({ templates, unlockOrder }) => {
+      if (!unlockOrder) return true;
+      const ids = new Set(unlockOrder);
+      return (
+        unlockOrder[0] === "fish-basic" &&
+        ids.size === unlockOrder.length &&
+        ids.size === templates.length &&
+        new Set(templates).size === templates.length &&
+        templates.every((id) => ids.has(id))
+      );
+    },
+    {
+      path: ["unlockOrder"],
+      message: "expected each template once, fish-basic first",
+    },
+  );
+
+// Legacy manifests can still render. Plan selection needs an explicit order.
+export const membershipThemeSchema = themeManifestSchema.safeExtend({
+  unlockOrder: z.array(idSchema),
 });
 
 export type ThemeManifest = z.infer<typeof themeManifestSchema>;

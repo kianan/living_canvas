@@ -4,13 +4,13 @@ import { startAnalytics } from "../shared/analytics";
 import { getPageMeta } from "../shared/pages";
 import {
   buildJoinUrl,
-  getOrCreateSessionId,
   getStoredSessionId,
   newSession,
   readSessionIdFromSearch,
   setSessionId,
   type SessionStorage,
 } from "../shared/session";
+import { registerTank } from "./registerTank";
 import { decideSession } from "./openByLink";
 import { isTestMode, registerTestHooks } from "../shared/testHooks";
 import { loadTheme } from "../shared/theme";
@@ -352,8 +352,15 @@ async function applySession(
   }
 }
 
+function createTank(): string {
+  const id = newSession(storage);
+  if (import.meta.env.VITE_TRANSPORT === "cloud")
+    void registerTank(storage, id, true);
+  return id;
+}
+
 export function startNewTank(): Promise<void> {
-  const nextSessionId = newSession(storage);
+  const nextSessionId = createTank();
   return applySession(nextSessionId, { newTank: true });
 }
 
@@ -383,10 +390,6 @@ function resolveInitialSessionId(): string {
   if (hasSessionParam) {
     stripSessionParamFromAddress();
   }
-  if (linkId === null) {
-    // No `s`, or a broken one (already removed above): as before.
-    return getOrCreateSessionId(storage);
-  }
   const storedId = getStoredSessionId(storage);
   const decision = decideSession({
     linkId,
@@ -394,7 +397,7 @@ function resolveInitialSessionId(): string {
     isProtected: protectSettingsStore.get().protect,
   });
   if (decision.sessionId === null) {
-    return getOrCreateSessionId(storage);
+    return createTank();
   }
   if (decision.sessionId !== storedId) {
     setSessionId(storage, decision.sessionId);
@@ -405,6 +408,8 @@ function resolveInitialSessionId(): string {
       LINK_PROTECTED_MESSAGE_DURATION_MS,
     );
   }
+  if (import.meta.env.VITE_TRANSPORT === "cloud")
+    void registerTank(storage, decision.sessionId, false);
   return decision.sessionId;
 }
 
