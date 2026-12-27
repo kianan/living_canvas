@@ -1,5 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "regions": ["sin1"]
+  "regions": ["sin1"],
+  "functions": {
+    "api/tank.ts": { "includeFiles": "public/themes/aquarium/theme.json" }
+  }
 }

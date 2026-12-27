@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Connect, Plugin } from "vite";
 import { createDrawingsHandler } from "./drawingsHandler.js";
 import { createMemoryStore } from "./memoryStore.js";
+import { createMemoryMembershipStore } from "./membershipStore.js";
+import { createTankHandler } from "./tankHandler.js";
 import type { Notifier } from "./types.js";
 
 const DRAWINGS_PATH = "/api/drawings";
@@ -81,7 +83,7 @@ function buildWebRequest(req: IncomingMessage, url: URL): Request {
   return new Request(url, init);
 }
 
-async function handleDrawingsRequest(
+async function handleApiRequest(
   req: IncomingMessage,
   res: ServerResponse,
   url: URL,
@@ -101,7 +103,8 @@ async function handleDrawingsRequest(
 
 export function createFakeApiMiddleware(): Connect.NextHandleFunction {
   const store = createMemoryStore();
-  const handler = createDrawingsHandler({ store, notifier: noopNotifier });
+  const tank = createTankHandler(createMemoryMembershipStore());
+  const drawings = createDrawingsHandler({ store, notifier: noopNotifier });
 
   return (req, res, next) => {
     const rawUrl = req.url ?? "/";
@@ -114,12 +117,18 @@ export function createFakeApiMiddleware(): Connect.NextHandleFunction {
       return;
     }
 
-    if (url.pathname !== DRAWINGS_PATH) {
+    const handler =
+      url.pathname === "/api/tank"
+        ? tank
+        : url.pathname === DRAWINGS_PATH
+          ? drawings
+          : null;
+    if (!handler) {
       next();
       return;
     }
 
-    void handleDrawingsRequest(req, res, url, handler).catch(() => {
+    void handleApiRequest(req, res, url, handler).catch(() => {
       if (!res.headersSent) {
         res.statusCode = 500;
         res.setHeader("Content-Type", "application/json; charset=utf-8");
