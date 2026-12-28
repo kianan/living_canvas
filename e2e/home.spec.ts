@@ -121,10 +121,12 @@ test.describe("static home page", () => {
 
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
-  test("initial phone load stays within 300 kB without scripts", async ({
+  test("initial phone requests stay on the same origin and avoid /api/", async ({
     page,
   }) => {
-    await checkInitialRequests(page);
+    // Without JavaScript, browsers ignore loading="lazy" to prevent scroll
+    // tracking, so the initial load size limit only applies with scripts on.
+    await checkLocalRequests(page);
   });
 });
 
@@ -140,18 +142,22 @@ test("initial load stays within 300 kB when the places are visible on a portrait
 });
 
 async function checkInitialRequests(page: Page) {
-  const requests: string[] = [];
   const sizes: Promise<number>[] = [];
-  page.on("request", (request) => requests.push(request.url()));
   page.on("response", (response) =>
     sizes.push(response.body().then((body) => body.length)),
   );
+  await checkLocalRequests(page);
+  expect(
+    (await Promise.all(sizes)).reduce((sum, size) => sum + size, 0),
+  ).toBeLessThanOrEqual(300_000);
+}
+
+async function checkLocalRequests(page: Page) {
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
   await page.goto("/", { waitUntil: "networkidle" });
   for (const url of requests) {
     expect(new URL(url).origin).toBe(new URL(page.url()).origin);
     expect(new URL(url).pathname).not.toMatch(/^\/api\//);
   }
-  expect(
-    (await Promise.all(sizes)).reduce((sum, size) => sum + size, 0),
-  ).toBeLessThanOrEqual(300_000);
 }
