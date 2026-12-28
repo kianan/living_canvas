@@ -344,8 +344,8 @@ export class SupabaseStore implements DrawingStore {
       throw toThrownError(error, "Storage count failed");
     }
 
-    if (data === null) {
-      return 0;
+    if (!Array.isArray(data)) {
+      throw new Error("Storage count unavailable");
     }
 
     let validCount = 0;

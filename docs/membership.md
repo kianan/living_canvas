@@ -40,6 +40,8 @@ Start values: guest 5/10/no, member 10/15/no, premium 40/25/yes. SQL lives in `s
 The link in the QR code is known to every child who scanned it, so it must not be enough to take over a tank. The display makes a second random **tank key** for each new tank. It stays in the display's `localStorage`,
 is never in the QR code, an address or a log, and the server stores only its SHA-256. A tank can be claimed only with its key, and only while it has no owner. Tanks from before have no key: the user sets their owner in Supabase.
 
+The server creates a missing tank row only after confirming it has no drawings, and a row without a key can never be claimed.
+
 ## API
 - Signed-in calls carry `Authorization: Bearer <access token>`; the server checks it with `auth.getUser(token)` and never trusts an id from the browser. No tokens, keys, e-mail addresses or tank ids in logs.
 - `GET /api/tank?s=<id>` (public): `{ maxAnimals, types: string[] | null }`; `null` = all. Nothing about the owner. `Cache-Control: no-store`.

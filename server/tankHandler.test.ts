@@ -100,6 +100,8 @@ it.each(["fails", "takes five seconds"])(
 it("uses a single insert ignoring duplicates and a single plan snapshot in Supabase", async () => {
   const send = vi
     .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(Response.json([]))
     .mockResolvedValueOnce(new Response(null, { status: 201 }))
     .mockResolvedValueOnce(
       Response.json({
@@ -116,7 +118,9 @@ it("uses a single insert ignoring duplicates and a single plan snapshot in Supab
   });
   const handle = createTankHandler(createSupabaseMembershipStore(client));
   expect((await handle(post({ s, key }))).status).toBe(200);
-  const [target, options] = send.mock.calls[0];
+  expect(String(send.mock.calls[0][0])).toContain("id=eq." + s);
+  expect(String(send.mock.calls[1][0])).toContain("/object/list/tanks");
+  const [target, options] = send.mock.calls[2];
   expect(String(target)).toContain("/rest/v1/lc_tanks?on_conflict=id");
   expect(new Headers(options?.headers).get("prefer")).toContain(
     "resolution=ignore-duplicates",
@@ -129,8 +133,8 @@ it("uses a single insert ignoring duplicates and a single plan snapshot in Supab
     maxAnimals: 9,
     types: ["fish-basic"],
   });
-  expect(String(send.mock.calls[1][0])).toContain(
+  expect(String(send.mock.calls[3][0])).toContain(
     "/rest/v1/rpc/lc_plan_inputs",
   );
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(4);
 });

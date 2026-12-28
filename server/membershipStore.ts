@@ -2,6 +2,20 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { TankPlan } from "../src/shared/tank.js";
 import { inputs, planOfTank, unlimited, type PlanInputs } from "./plans.js";
 import { ensureMember, verifyUser } from "./meHandler.js";
+import { createMemoryStore } from "./memoryStore.js";
+import { createSupabaseStore } from "./supabaseStore.js";
+import type { DrawingStore } from "./types.js";
+
+type DrawingCounter = Pick<DrawingStore, "count">;
+
+async function registrationState(
+  id: string,
+  exists: boolean,
+  drawings: DrawingCounter,
+) {
+  if (exists) return "existing";
+  return (await drawings.count(id)) === 0 ? "new" : "legacy";
+}
 
 const hour = 3600000;
 
@@ -37,19 +51,31 @@ async function bounded<T>(
 export function createSupabaseMembershipStore(
   client: SupabaseClient,
 ): MembershipStore {
+  const drawings = createSupabaseStore(client.storage);
+  async function state(id: string, signal?: AbortSignal) {
+    const query = client.from("lc_tanks").select("id").eq("id", id);
+    if (signal) query.abortSignal(signal);
+    query.retry(false);
+    const { data } = await query.maybeSingle().throwOnError();
+    return registrationState(id, data !== null, drawings);
+  }
   return {
     verify: (token) => verifyUser(client, token),
     async claim(id, hash, user) {
       if (hash) {
+        const status = await state(id);
+        if (status === "legacy") return false;
         await ensureMember(client, user);
-        // Insert new tanks with their owner. Never replace an existing key.
-        await client
-          .from("lc_tanks")
-          .upsert(
-            { id, key_hash: hash, owner: user },
-            { onConflict: "id", ignoreDuplicates: true },
-          )
-          .throwOnError();
+        if (status === "new") {
+          // Insert new tanks with their owner. Never replace an existing key.
+          await client
+            .from("lc_tanks")
+            .upsert(
+              { id, key_hash: hash, owner: user },
+              { onConflict: "id", ignoreDuplicates: true },
+            )
+            .throwOnError();
+        }
         // Postgres rechecks both predicates after waiting for a concurrent writer.
         await client
           .from("lc_tanks")
@@ -90,6 +116,8 @@ export function createSupabaseMembershipStore(
     },
     register(id, keyHash) {
       return bounded(async (signal) => {
+        if ((await state(id, signal)) !== "new") return true;
+        signal.throwIfAborted();
         const { error } = await client
           .from("lc_tanks")
           .upsert(
@@ -104,7 +132,9 @@ export function createSupabaseMembershipStore(
   };
 }
 
-export function createMemoryMembershipStore() {
+export function createMemoryMembershipStore(
+  drawings: DrawingCounter = createMemoryStore(),
+) {
   const tanks = new Map<
     string,
     NonNullable<PlanInputs["tank"]> & { key_hash: string | null }
@@ -121,10 +151,10 @@ export function createMemoryMembershipStore() {
         : null;
     },
     async claim(id: string, hash: string | null, user: string) {
-      if (!members.has(user)) members.set(user, { plan: "member" });
       if (hash && !tanks.has(id)) await this.register(id, hash);
       const tank = tanks.get(id);
       if (!tank) return false;
+      if (!members.has(user)) members.set(user, { plan: "member" });
       if (tank.owner === null && hash && hash === tank.key_hash)
         tank.owner = user;
       if (tank.owner !== user) return false;
@@ -151,7 +181,8 @@ export function createMemoryMembershipStore() {
       });
     },
     async register(id: string, keyHash: string) {
-      if (!tanks.has(id)) {
+      const status = await registrationState(id, tanks.has(id), drawings);
+      if (status === "new" && !tanks.has(id)) {
         const now = new Date().toISOString();
         dates.set(id, { createdAt: now, lastUsedAt: now });
         tanks.set(id, {

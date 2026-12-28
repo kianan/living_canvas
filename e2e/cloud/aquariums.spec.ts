@@ -68,7 +68,7 @@ test("claimed aquariums reopen with their own animals and QR, and Protect blocks
   await expect(page.getByText("Saved to your account")).toBeVisible();
   const rows = await list(page);
   await expect(rows).toHaveCount(1);
-  await expect(rows).toContainText("1 drawing · open now");
+  await expect(rows).toContainText("1 drawing\nopen now", { useInnerText: true });
   await page.goto("/display/?test=1");
   await expect(qr).toHaveAttribute("src", image);
   await page.keyboard.press("s");
@@ -79,7 +79,7 @@ test("claimed aquariums reopen with their own animals and QR, and Protect blocks
   await expect(page.getByText("Saved to your account")).toBeVisible();
   await list(page);
   await expect(rows).toHaveCount(2);
-  await expect(rows.first()).toContainText("0 drawings · open now");
+  await expect(rows.first()).toContainText("0 drawings\nopen now", { useInnerText: true });
   const protect = page.getByTestId("protect");
   await protect.click();
   await expect(
@@ -171,4 +171,81 @@ test("sign-in saves the aquarium visible in this tab when another tab started a 
   const rows = await list(page);
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("open now");
+});
+
+test("a drawing in an unregistered aquarium stays unclaimed after sign-in", async ({
+  page,
+}) => {
+  const s = randomUUID();
+  const account = randomUUID();
+  const fish = await send(page, "https://example.invalid/color/?s=" + s);
+  await page.goto("/display/?s=" + s);
+  await expect(page.getByTestId("qr")).toHaveAttribute("src", /^data:image/);
+  await signIn(page, account);
+  await expect(
+    page.getByText("This aquarium isn't in your account"),
+  ).toBeVisible();
+  const result = await page.request.post("/api/tank", {
+    headers: { Authorization: "Bearer pretend-access-" + account },
+    data: { s, key: randomUUID() },
+  });
+  expect(result.status()).toBe(200);
+  expect(await result.json()).toEqual({ ok: false });
+  const rows = await list(page);
+  await expect(page.getByText("No saved aquariums yet.")).toBeVisible();
+  await expect(rows).toHaveCount(0);
+  const saved = await page.request.get("/api/drawings?s=" + s);
+  expect((await saved.json()).drawings).toEqual([
+    expect.objectContaining({ id: fish }),
+  ]);
+});
+
+test("same-day aquariums show distinct local start times", async ({ page }) => {
+  await page.goto("/display/");
+  const link = page.getByTestId("qr-link");
+  await expect(link).toHaveAttribute("href", /\?s=.+/);
+  const current = new URL((await link.getAttribute("href"))!).searchParams.get(
+    "s",
+  )!;
+  await signIn(page, randomUUID());
+  await expect(page.getByText("Saved to your account")).toBeVisible();
+  const starts = await page.evaluate(() =>
+    [15, 9].map((hour) => {
+      const date = new Date(2026, 5, 10, hour, 30);
+      return {
+        iso: date.toISOString(),
+        label: date.toLocaleString(undefined, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }),
+      };
+    }),
+  );
+  await page.route("**/api/me", (route) =>
+    route.fulfill({
+      json: {
+        plan: "member",
+        canChoose: false,
+        maxChoice: 10,
+        tanks: starts.map(({ iso }, index) => ({
+          id: index === 0 ? current : randomUUID(),
+          createdAt: iso,
+          lastUsedAt: starts[0].iso,
+          animals: null,
+          count: 2,
+        })),
+      },
+    }),
+  );
+  const rows = await list(page);
+  await expect(rows).toHaveText(
+    [
+      starts[0].label + " · 2 drawings\nopen now",
+      starts[1].label + " · 2 drawings",
+    ],
+    { useInnerText: true },
+  );
+  await expect(rows.first()).toHaveText(/2 drawings\nopen now$/, {
+    useInnerText: true,
+  });
 });

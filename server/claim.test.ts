@@ -124,3 +124,147 @@ it("uses the verified user and conditional Supabase writes for ownership and hou
   });
   expect(JSON.stringify(requests)).not.toContain(key);
 });
+
+function registrationRequest(signed: boolean, secret: string = key) {
+  return new Request("https://example.invalid/api/tank", {
+    method: "POST",
+    headers: signed ? { Authorization: "Bearer pretend-access-" + alice } : {},
+    body: JSON.stringify({ s, key: secret }),
+  });
+}
+
+it.each([true, false])(
+  "memory leaves unregistered drawings alone and fails closed on count errors (signed: %s)",
+  async (signed) => {
+    const count = vi.fn<(id: string) => Promise<number>>().mockResolvedValue(1);
+    const store = createMemoryMembershipStore({ count });
+    const handle = createTankHandler(store);
+    const response = await handle(registrationRequest(signed));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: !signed });
+    expect(count).toHaveBeenCalledWith(s);
+    expect(store.tanks.size).toBe(0);
+    count.mockRejectedValueOnce(new Error("unavailable"));
+    expect((await handle(registrationRequest(signed))).status).toBe(503);
+    expect(store.tanks.size).toBe(0);
+    expect(store.members.size).toBe(0);
+    expect(store.dates.size).toBe(0);
+  },
+);
+
+it("memory creates an owned empty tank and never claims a keyless row", async () => {
+  const count = vi.fn(async () => 0);
+  const store = createMemoryMembershipStore({ count });
+  const handle = createTankHandler(store);
+  expect(await (await handle(registrationRequest(true))).json()).toEqual({
+    ok: true,
+  });
+  const row = store.tanks.get(s)!;
+  expect(row.owner).toBe(alice);
+  row.owner = null;
+  row.key_hash = null;
+  await handle(registrationRequest(false));
+  for (const secret of [key, randomUUID()]) {
+    const response = await handle(registrationRequest(true, secret));
+    expect(await response.json()).toEqual({ ok: false });
+  }
+  expect(row.owner).toBeNull();
+  expect(row.key_hash).toBeNull();
+  expect(count).toHaveBeenCalledTimes(1);
+});
+
+function supabaseFixture(files: Response, keyless = false) {
+  const writes: { method: string; url: URL; body: unknown }[] = [];
+  const prefixes: string[] = [];
+  const client = createClient("https://example.invalid", "test", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      async fetch(input, init) {
+        const url = new URL(String(input));
+        if (url.pathname === "/auth/v1/user")
+          return Response.json({ id: alice });
+        const method = init?.method ?? "GET";
+        const body = init?.body ? JSON.parse(String(init.body)) : null;
+        if (url.pathname === "/storage/v1/object/list/tanks") {
+          prefixes.push(body.prefix);
+          return files.clone();
+        }
+        if (method === "GET") {
+          if (url.searchParams.has("owner"))
+            return Response.json(
+              keyless ? [] : [{ last_used_at: new Date().toISOString() }],
+            );
+          return Response.json(keyless ? [{ id: s, key_hash: null }] : []);
+        }
+        writes.push({ method, url, body });
+        return new Response(null, { status: 204 });
+      },
+    },
+  });
+  return {
+    handle: createTankHandler(createSupabaseMembershipStore(client)),
+    writes,
+    prefixes,
+  };
+}
+
+it.each([true, false])(
+  "Supabase refuses registration over drawings and makes no writes on count failure (signed: %s)",
+  async (signed) => {
+    const legacy = supabaseFixture(
+      Response.json([{ name: randomUUID() + ".fish-basic.png" }]),
+    );
+    const response = await legacy.handle(registrationRequest(signed));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: !signed });
+    expect(legacy.prefixes).toEqual([s]);
+    expect(legacy.writes).toEqual([]);
+
+    for (const files of [
+      Response.json({ message: "unavailable" }, { status: 400 }),
+      Response.json(null),
+    ]) {
+      const failed = supabaseFixture(files);
+      const result = await failed.handle(registrationRequest(signed));
+      expect(result.status).toBe(503);
+      expect(failed.prefixes).toEqual([s]);
+      expect(failed.writes).toEqual([]);
+    }
+  },
+);
+
+it("Supabase inserts an empty tank with the verified owner", async () => {
+  const { handle, writes, prefixes } = supabaseFixture(Response.json([]));
+  const response = await handle(registrationRequest(true));
+  expect(await response.json()).toEqual({ ok: true });
+  expect(prefixes).toEqual([s]);
+  const inserts = writes.filter(
+    (w) => w.method === "POST" && w.url.pathname === "/rest/v1/lc_tanks",
+  );
+  expect(inserts.map((w) => w.body)).toEqual([
+    {
+      id: s,
+      owner: alice,
+      key_hash: createHash("sha256").update(key).digest("hex"),
+    },
+  ]);
+});
+
+it("Supabase never replaces a null key or counts an existing tank", async () => {
+  const { handle, writes, prefixes } = supabaseFixture(Response.json([]), true);
+  await handle(registrationRequest(false));
+  for (const secret of [key, randomUUID()]) {
+    const response = await handle(registrationRequest(true, secret));
+    expect(await response.json()).toEqual({ ok: false });
+  }
+  expect(prefixes).toEqual([]);
+  const tankWrites = writes.filter(
+    (w) => w.url.pathname === "/rest/v1/lc_tanks",
+  );
+  for (const write of tankWrites) {
+    expect(write.method).toBe("PATCH");
+    expect(write.body).toEqual({ owner: alice });
+    expect(write.url.searchParams.get("owner")).toBe("is.null");
+    expect(write.url.searchParams.get("key_hash")).toMatch(/^eq\.[a-f0-9]{64}$/);
+  }
+});

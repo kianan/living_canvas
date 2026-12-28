@@ -105,16 +105,18 @@ export function mountAccount(
         const row = document.createElement("button");
         row.type = "button";
         row.className = action.className;
-        const date = new Date(tank.createdAt).toLocaleDateString(undefined, {
+        const date = new Date(tank.createdAt).toLocaleString(undefined, {
           dateStyle: "medium",
+          timeStyle: "short",
         });
         const count =
           tank.count + (tank.count === 1 ? " drawing" : " drawings");
         const here = tank.id === current();
-        row.textContent = [date, count, ...(here ? ["open now"] : [])].join(
-          " · ",
-        );
-        if (here) row.setAttribute("aria-current", "true");
+        row.textContent = date + " · " + count;
+        if (here) {
+          row.setAttribute("aria-current", "true");
+          row.append(document.createElement("br"), "open now");
+        }
         row.onclick = () => {
           if (!isProtected() && active && version === listRequest)
             openTank(tank.id);

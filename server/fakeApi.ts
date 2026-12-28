@@ -104,7 +104,7 @@ async function handleApiRequest(
 
 export function createFakeApiMiddleware(): Connect.NextHandleFunction {
   const store = createMemoryStore();
-  const membership = createMemoryMembershipStore();
+  const membership = createMemoryMembershipStore(store);
   const tank = createTankHandler(membership);
   const me = createMeHandler({
     verify: membership.verify,
