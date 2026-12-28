@@ -59,3 +59,5 @@ Privacy page in `privacy/index.html` and home privacy link tested in `e2e/privac
 | `window.__lc` for browser tests | `src/shared/testHooks.ts` |
 
 A new animal: `public/themes/aquarium/templates/` (SVG and JSON) and its id in `public/themes/aquarium/theme.json`.
+
+Account deletion and preview: `server/deleteAccount.ts`, `server/deleteAccount.test.ts`, `server/meHandler.ts`, `src/shared/me.ts`, `src/display/deleteData.ts`, `e2e/cloud/delete-data.spec.ts` and `e2e/delete-privacy.spec.ts`.

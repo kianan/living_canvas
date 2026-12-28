@@ -17,3 +17,11 @@ export const me = z.strictObject({
     )
     .max(20),
 });
+
+export const deletionPreview = z.strictObject({
+  aquariums: z.int().nonnegative(),
+  drawings: z.int().nonnegative(),
+  protected: z.int().nonnegative(),
+  version: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export const deleted = z.strictObject({ deleted: z.literal(true) });

@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Connect, Plugin } from "vite";
 import { createDrawingsHandler } from "./drawingsHandler.js";
-import { createMeHandler } from "./meHandler.js";
+import { memoryDeletion } from "./deleteAccount.js";
+import { bearerToken, createMeHandler } from "./meHandler.js";
 import { createMemoryStore } from "./memoryStore.js";
 import { createMemoryMembershipStore } from "./membershipStore.js";
 import { createTankHandler } from "./tankHandler.js";
@@ -109,6 +110,7 @@ export function createFakeApiMiddleware(): Connect.NextHandleFunction {
   const tank = createTankHandler(membership);
   const me = createMeHandler({
     verify: membership.verify,
+    deletion: memoryDeletion(membership, store),
     async member(id) {
       if (!membership.members.has(id))
         membership.members.set(id, { plan: "member" });
@@ -152,9 +154,11 @@ export function createFakeApiMiddleware(): Connect.NextHandleFunction {
     if (request.method === "POST") {
       const sessionId = randomUUID();
       const count = params.get("count") === "500" ? 500 : 100;
+      const now = new Date().toISOString();
+      membership.dates.set(sessionId, { createdAt: now, lastUsedAt: now });
       membership.tanks.set(sessionId, {
         protected: true,
-        owner: null,
+        owner: await membership.verify(bearerToken(request) ?? ""),
         animals: null,
         key_hash: null,
       });
