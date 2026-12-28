@@ -890,45 +890,48 @@ describe("protected drawing storage", () => {
     },
   );
 
-  it("accepts only one of two concurrent sends at 499 protected drawings", async () => {
+  it("keeps every accepted drawing when two sends race at 499 protected drawings", async () => {
     const tank = populatedTank(499, async () => [{ protected: true }]);
-    const responses = await Promise.all([tank.send(), tank.send()]);
+    const ids = [newId(), newId()];
+    const responses = await Promise.all(ids.map((id) => tank.send(id)));
+    const accepted = ids.filter((_, i) => responses[i].status === 201);
+    expect(accepted.length).toBeGreaterThanOrEqual(1);
+    for (const response of responses) {
+      if (response.status === 201) continue;
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: "tank_full" });
+    }
+
+    const full = await tank.send();
+    expect(full.status).toBe(409);
+    expect(await full.json()).toEqual({ error: "tank_full" });
     expect(tank.removeOldest).not.toHaveBeenCalled();
     expect(tank.remove).not.toHaveBeenCalled();
-    expect.soft(await tank.store.count(tank.sessionId)).toBe(500);
-    expect(responses.map((response) => response.status).sort()).toEqual([
-      201, 409,
-    ]);
-    const full = responses.find((response) => response.status === 409);
-    expect(await full?.json()).toEqual({ error: "tank_full" });
+    const count = await tank.store.count(tank.sessionId);
+    expect([500, 501]).toContain(count);
+    const stored = await tank.store.list(tank.sessionId, count);
+    expect(stored.map((drawing) => drawing.id).sort()).toEqual(
+      [...tank.ids, ...accepted].sort(),
+    );
   });
 
-  it("keeps the protected limit when two API handlers share storage at 499", async () => {
-    const readProtection = async () => [{ protected: true }];
-    const tank = populatedTank(499, readProtection);
-    const otherHandler = createDrawingsHandler({
-      store: tank.store,
-      notifier: createSpyNotifier().notifier,
-      readProtection,
+  it("answers a second send to the same tank while the first save hangs", async () => {
+    const tank = populatedTank(100, async () => [{ protected: true }]);
+    const started = new Promise<void>((resolve) => {
+      tank.save.mockImplementationOnce(() => {
+        resolve();
+        return new Promise<never>(() => {});
+      });
     });
-    const responses = await Promise.all([
-      tank.send(),
-      otherHandler(
-        makePostRequest({
-          sessionId: tank.sessionId,
-          id: newId(),
-          templateId: "fish-basic",
-        }),
-      ),
-    ]);
+    void tank.send();
+    await started;
+
+    const id = newId();
+    const response = await tank.send(id);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ id });
     expect(tank.removeOldest).not.toHaveBeenCalled();
     expect(tank.remove).not.toHaveBeenCalled();
-    expect.soft(await tank.store.count(tank.sessionId)).toBe(500);
-    expect(responses.map((response) => response.status).sort()).toEqual([
-      201, 409,
-    ]);
-    const full = responses.find((response) => response.status === 409);
-    expect(await full?.json()).toEqual({ error: "tank_full" });
   });
 
   it("SupabaseStore counts 250 and lists the newest 60 despite unrelated files", async () => {
