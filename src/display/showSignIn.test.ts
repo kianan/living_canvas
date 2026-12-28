@@ -9,7 +9,7 @@ test("sign-in is shown by default in both builds", () => {
   for (const fake of [false, true]) {
     vi.stubGlobal("__LC_FAKE_API__", fake);
     expect(signInShown({ getItem: () => null })).toBe(true);
-    expect(signInShown({ getItem: () => "0" })).toBe(true);
+    expect(signInShown({ getItem: () => "0" })).toBe(!fake);
   }
 });
 

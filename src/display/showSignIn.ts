@@ -7,10 +7,13 @@ export function signInShown(
   storage: Pick<Storage, "getItem">,
   enabled = SHOW_SIGN_IN,
 ): boolean {
-  if (enabled) return true;
+  if (!__LC_FAKE_API__) return enabled;
   try {
-    return __LC_FAKE_API__ && storage.getItem("lc.test.showSignIn") === "1";
+    const override = storage.getItem("lc.test.showSignIn");
+    if (override === "0") return false;
+    if (override === "1") return true;
   } catch {
-    return false;
+    // Blocked storage leaves the build setting in effect.
   }
+  return enabled;
 }
