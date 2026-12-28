@@ -124,6 +124,7 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 | member-11 ✅ | Hide "Sign in with Google" for now | member-03 |
 | member-12 🧑🤖 | Show it again, once Google shows the app's name | member-13, member-11 |
 | member-13 🤖🧑 | Privacy page, and a first page that says what this is (Google asks for both) | — |
+| member-14 🤖 | The privacy page answers Google's questions: what we get, use, store and share | member-13 |
 
 **Membership demo:** a guest's sixth fish makes the first one leave; after signing in, ten fit, and the same aquarium opens on another screen.
 
@@ -155,6 +156,8 @@ Goal: small comforts for the family. The tickets don't depend on each other, exc
 | finish-06 ✅ | Open an aquarium by its link | finish-01 |
 | finish-07 ✅🧑 | Full screen with one tap (works on the Samsung projector?) | — |
 | ~~finish-08~~ | Choose a background: replaced by Backdrops, back-01 | — |
+| finish-09 🤖🧑 | A real home page: what it is, how to start | member-13 |
+| finish-10 🤖 | Home page: a carousel of themes; the steps below change with the theme. Turned by hand, never by itself; each theme has its own link (ticket to be written with the second theme) | finish-09, a second theme |
 
 Left out of the old outline: the admin panel (the settings menu does that) and the art direction pass (needs the user's eyes on the projector).
 
