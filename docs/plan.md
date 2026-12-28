@@ -123,10 +123,10 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 | member-03 ✅ | Sign in on the big screen | member-01, member-02 |
 | member-04 ✅ | My aquariums | member-12 |
 | member-05 ✅ | Protect the aquariums from before (run 2026-12-28; once more in member-10) | member-02 |
-| member-06 🤖 | As many animals as the plan allows | member-04, member-05 |
-| member-07 🤖 | The types that belong to the plan | member-04, member-05 |
+| member-06 ✅ | As many animals as the plan allows | member-04, member-05 |
+| member-07 ✅ | The types that belong to the plan | member-04, member-05 |
 | member-08 🤖 | Premium: how many animals? | member-06 |
-| member-09 🤖🧑 | Deleting my data (a protected aquarium is never deleted) | member-15, member-05 |
+| member-09 ✅ | Deleting my data (a protected aquarium is never deleted) | member-15, member-05 |
 | member-10 🧑 | Switch the limits on, and try it | all |
 | member-11 ✅ | Hide "Sign in with Google" for now | member-03 |
 | member-12 ✅ | Show "Sign in with Google" again | member-13, member-11 |
@@ -135,6 +135,7 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 | member-15 ✅ | Nobody can claim an aquarium from before; built on top of member-04, goes live with it | member-04 |
 | member-16 ✅ | A protected aquarium never loses a drawing | member-15 |
 | member-17 ✅ | A full protected aquarium: 500 is a soft limit | member-16 |
+| member-18 ✅ | Slow internet: the iPad keeps the last known animal types | member-07 |
 
 **Build order (2026-12-28), Codex, one at a time:** member-09, member-06, member-07, finish-12.
 
@@ -170,7 +171,7 @@ Goal: small comforts for the family. The tickets don't depend on each other, exc
 | ~~finish-08~~ | Choose a background: replaced by Backdrops, back-01 | — |
 | finish-09 ✅ | A real home page: what it is, how to start | member-13 |
 | finish-10 🤖 | Home page: a carousel of themes; the steps below change with the theme. Turned by hand, never by itself; each theme has its own link (ticket to be written with the second theme) | finish-09, a second theme |
-| finish-12 🤖🧑 | Home page: buy me a coffee (Ko-fi), above the footer | finish-09 |
+| finish-12 ✅ | Home page: buy me a coffee (Ko-fi), above the footer | finish-09 |
 | finish-13 🤖🧑 | Home page: what signing in gives, and how to ask for Premium | member-10 |
 
 Left out of the old outline: the admin panel (the settings menu does that) and the art direction pass (needs the user's eyes on the projector).
