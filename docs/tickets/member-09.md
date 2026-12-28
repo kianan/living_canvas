@@ -8,6 +8,7 @@ Starts after member-04 is merged. Read `docs/code-map.md`, then `docs/membership
 
 ## Scope
 - Settings menu → Account: a link to `/privacy/`, and **"Delete my data"**. It first says exactly what goes, with numbers from the server: "This deletes 3 aquariums with 41 drawings. It can't be undone." Then the word DELETE has to be typed.
+- **Place:** the settings menu has two columns since tank-16. The link and the button are small text links side by side under "Sign out" in the right column, only for somebody who is signed in. The question, the numbers and the field for DELETE take the place of the account part while they are open, with a "Cancel" button. At 1180x688 nothing is cut off, with "My aquariums" closed; `e2e/settings-columns.spec.ts` passes unchanged.
 - `DELETE /api/me` removes the drawings of **all** tanks the account owns (not only the 20 in the list), then those tanks, then the member.
   - It checks the owner of each tank again on the server right before deleting its drawings. No tank id is ever taken from the browser.
   - **A protected tank (`lc_tanks.protected`) is never deleted.** It keeps its drawings, its row and its protection, and only loses its owner. The text names it: "1 protected aquarium stays, and is no longer in your account."
