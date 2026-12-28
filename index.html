@@ -222,19 +222,34 @@
       .strip {
         display: flex;
         gap: 16px;
+        max-width: 1600px;
+        margin-inline: auto;
+        container-type: scroll-state;
         overflow-x: auto;
         scroll-snap-type: x mandatory;
         margin-top: 26px;
-        padding: 4px max(20px, calc((100% - 1080px) / 2)) 14px;
+        padding: 4px clamp(20px, calc((100% - 1080px) / 2), 260px) 14px;
         scroll-padding-inline: max(20px, calc((100% - 1080px) / 2));
       }
       .strip figure {
-        /* Keep distant cards out of layout so lazy images wait for the strip. */
         content-visibility: auto;
         contain-intrinsic-height: auto calc(min(42.75vw, 225px) + 27px);
         flex: 0 0 min(76vw, 400px);
         margin: 0;
         scroll-snap-align: start;
+      }
+      /* Native lazy loading can fetch the entire row. Only four cards
+         can enter the strip before it scrolls. Keep their siblings sized
+         for snapping, but defer their images until the row moves. */
+      @container not scroll-state(scrollable: left) {
+        .strip figure:nth-child(n + 5) img {
+          display: none;
+        }
+        .strip figure:nth-child(n + 5):has(img)::before {
+          content: "";
+          display: block;
+          aspect-ratio: 16/9;
+        }
       }
       .lagoon {
         background: linear-gradient(var(--lagoon-top), var(--lagoon-bottom));
@@ -592,12 +607,13 @@
             tabindex="0"
             aria-label="The eight places"
           >
+            <!-- Share the hero's in-flight reef request. Lazy loading this
+                 same URL separately makes WebKit fetch it twice. -->
             <figure>
               <img
                 class="place"
                 src="/themes/aquarium/backdrops/reef.webp"
                 alt=""
-                loading="lazy"
               />
               <figcaption>Coral reef</figcaption>
             </figure>
