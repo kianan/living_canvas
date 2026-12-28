@@ -39,6 +39,7 @@ export function mountAccount(
   storage: SessionStorage,
   current: () => string,
   openTank: (id: string) => void,
+  refreshPlan: () => void,
 ) {
   section.className = "settings-field settings-account";
   const title = document.createElement("h3");
@@ -154,13 +155,18 @@ export function mountAccount(
   async function change(fresh: boolean) {
     const session = active;
     const id = current();
-    if (!session || deletion.pending()) return registerTank(storage, id, fresh);
+    if (!session || deletion.pending()) {
+      await registerTank(storage, id, fresh);
+      refreshPlan();
+      return;
+    }
     reset();
     const version = ++revision;
     toggle.disabled = true;
     message.hidden = true;
     const owned = await registerTank(storage, id, fresh, session.access_token);
     if (version !== revision) return;
+    refreshPlan();
     toggle.hidden = false;
     toggle.disabled = false;
     message.hidden = false;
@@ -253,7 +259,10 @@ export function mountAccount(
       auth = createAuth();
       auth.onAuthStateChange((event, next) => {
         if (event === "TOKEN_REFRESHED" && active) active = next;
-        if (event === "SIGNED_OUT") guest();
+        if (event === "SIGNED_OUT") {
+          guest();
+          refreshPlan();
+        }
       });
       if (callback && !callback.code) return guest(failure);
       const result = callback?.code

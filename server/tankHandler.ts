@@ -24,7 +24,13 @@ export function createTankHandler(store: MembershipStore | null) {
       const id = tankId.safeParse(new URL(request.url).searchParams.get("s"));
       if (!id.success) return json({ error: "invalid_request" }, 400);
       try {
-        return json(tankPlan.parse((await store?.plan(id.data)) ?? unlimited));
+        const snapshot = await store?.plan(id.data);
+        if (!snapshot) return json(unlimited);
+        const response = json(tankPlan.parse(snapshot.plan));
+        response.headers.set("X-Animal-Limit", "active");
+        if (snapshot.signInMax !== null)
+          response.headers.set("X-Sign-In-Max", String(snapshot.signInMax));
+        return response;
       } catch {
         return json(unlimited);
       }

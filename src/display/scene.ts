@@ -66,6 +66,7 @@ import {
   registerReleaseAnimal,
   resolveArrivalTimeMs,
   stepRelease,
+  stepPlanOverflow,
   type ReleaseState,
 } from "./release";
 import {
@@ -128,6 +129,7 @@ export const WEBGL_FALLBACK_MESSAGE = "This screen can't show the aquarium";
 
 export interface DisplaySceneOptions {
   readonly stayDurationMs?: number | null;
+  readonly onCountChange?: () => void;
   readonly onAnimalReleased?: (ids: readonly string[]) => void;
 }
 
@@ -763,6 +765,8 @@ export class DisplayScene {
   private readonly queryMotion: string | null;
   private readonly warnedMotions = new Set<string>();
   private readonly knownTemplates: ReadonlySet<string>;
+  private planMax: number | null = null;
+  private readonly onCountChange?: () => void;
   private readonly maxOnScreen: number;
   private readonly reducedMotionQuery: MediaQueryList | null;
   private readonly frameWindow = new FrameWindow();
@@ -815,6 +819,7 @@ export class DisplayScene {
     this.themeName = theme.name;
     this.themeMotion = theme.motion;
     this.stayDurationMs = options?.stayDurationMs ?? null;
+    this.onCountChange = options?.onCountChange;
     this.onAnimalReleased = options?.onAnimalReleased;
     this.queryMotion = readMotionQuery(window.location.search);
     this.knownTemplates = new Set(theme.templates);
@@ -895,9 +900,13 @@ export class DisplayScene {
     this.applyQualitySettings(false);
   }
 
-  private replaceBackground(background: THREE.Texture | THREE.Color, picture: HTMLImageElement | null): void {
+  private replaceBackground(
+    background: THREE.Texture | THREE.Color,
+    picture: HTMLImageElement | null,
+  ): void {
     this.backgroundTexture?.dispose();
-    this.backgroundTexture = background instanceof THREE.Texture ? background : null;
+    this.backgroundTexture =
+      background instanceof THREE.Texture ? background : null;
     this.scene.background = background;
     this.picture = picture;
     this.cropBackground();
@@ -905,7 +914,10 @@ export class DisplayScene {
 
   private cropBackground(): void {
     if (!this.picture || !this.backgroundTexture) return;
-    const crop = backdropCrop(this.picture.naturalWidth / this.picture.naturalHeight, this.camera.aspect);
+    const crop = backdropCrop(
+      this.picture.naturalWidth / this.picture.naturalHeight,
+      this.camera.aspect,
+    );
     this.backgroundTexture.repeat.set(crop.width, crop.height);
     this.backgroundTexture.offset.set(crop.x, crop.y);
   }
@@ -922,7 +934,8 @@ export class DisplayScene {
     const fogColor = new THREE.Color(top).lerp(new THREE.Color(bottom), 0.55);
     this.scene.fog = new THREE.Fog(fogColor, FOG_NEAR, FOG_FAR);
     this.cancelImage();
-    const showGradient = () => this.replaceBackground(createGradientBackground(top, bottom), null);
+    const showGradient = () =>
+      this.replaceBackground(createGradientBackground(top, bottom), null);
     // Keep a previous painting until its replacement loads or fails.
     if (!image || !this.picture) showGradient();
     if (image) {
@@ -945,9 +958,14 @@ export class DisplayScene {
       };
       img.src = backdropUrl(this.themeName, image);
     }
-    return new WaterScenery(this.scene, this.backdrop, this.getWaterViewport(), {
-      reducedMotion: this.reducedMotion,
-    });
+    return new WaterScenery(
+      this.scene,
+      this.backdrop,
+      this.getWaterViewport(),
+      {
+        reducedMotion: this.reducedMotion,
+      },
+    );
   }
 
   async addDrawing(
@@ -1015,7 +1033,11 @@ export class DisplayScene {
     const effectiveSwimAxis: "x" | "y" =
       motionKind === "sway" ? "y" : meta.swimAxis;
     const noseDir: SwimHeading = meta.facing === "left" ? -1 : 1;
-    const scaled = scaleImageForTexture(image.source, image.width, image.height);
+    const scaled = scaleImageForTexture(
+      image.source,
+      image.width,
+      image.height,
+    );
     const texture = createFishTexture(scaled.source);
 
     const wavePhase = Math.random() * Math.PI * 2;
@@ -1203,7 +1225,9 @@ export class DisplayScene {
       });
     }
 
-    this.evictExcessFish();
+    if (this.planMax === null) this.evictExcessFish();
+    else this.stepReleases();
+    this.onCountChange?.();
     this.updateNameTags(0);
     this.updateRenderOrder();
     this.updateStatsOverlay(performance.now(), true);
@@ -1217,6 +1241,7 @@ export class DisplayScene {
 
     const active = this.fishEntries.splice(0, this.fishEntries.length);
     this.fishById.clear();
+    this.onCountChange?.();
     this.activeByInstanceId.clear();
     for (const entry of active) {
       this.disposeFishEntry(entry);
@@ -1240,6 +1265,7 @@ export class DisplayScene {
 
     const activeSnapshot = this.fishEntries.splice(0, this.fishEntries.length);
     this.fishById.clear();
+    this.onCountChange?.();
 
     const exitDirs = new Map<number, 1 | -1>();
     for (const entry of activeSnapshot) {
@@ -1301,10 +1327,18 @@ export class DisplayScene {
     return clearedIds;
   }
 
+  setPlanMax(max: number | null): void {
+    this.planMax = max;
+  }
+
+  get animalLimit(): number {
+    return Math.min(this.maxOnScreen, this.planMax ?? Infinity);
+  }
+
   setStayDurationMs(durationMs: number | null): void {
     this.stayDurationMs = durationMs;
     if (!this.disposed) {
-      this.stepTimedReleases();
+      this.stepReleases();
     }
   }
 
@@ -1325,7 +1359,7 @@ export class DisplayScene {
     }
     this.clockOffsetMs = ms - Date.now();
     if (!this.disposed) {
-      this.stepTimedReleases();
+      this.stepReleases();
     }
   }
 
@@ -1815,7 +1849,11 @@ export class DisplayScene {
         ? 1
         : item.phase === "swimming" && entry.joinFrom === null
           ? motionPose.turn
-          : turnFromRotationY(entry.renderRotationY, entry.noseDir, entry.facing);
+          : turnFromRotationY(
+              entry.renderRotationY,
+              entry.noseDir,
+              entry.facing,
+            );
 
     entry.mesh.position.set(pose.x, meshY, pose.z);
     entry.mesh.rotation.y = entry.renderRotationY;
@@ -2133,23 +2171,29 @@ export class DisplayScene {
     return true;
   }
 
-  private stepTimedReleases(): void {
+  private stepReleases(): void {
     if (this.disposed) {
       return;
     }
-    const step = stepRelease(this.releaseState, {
-      nowMs: this.nowMs(),
+    const nowMs = this.nowMs();
+    const timed = stepRelease(this.releaseState, {
+      nowMs,
       stayDurationMs: this.stayDurationMs,
     });
+    const step =
+      timed.releaseId !== null
+        ? timed
+        : stepPlanOverflow(timed.state, nowMs, this.maxOnScreen, this.planMax);
     this.releaseState = step.state;
-    if (step.releaseId === null) {
-      return;
-    }
-    if (this.removeActiveEntryAndLeave(step.releaseId)) {
+    if (
+      step.releaseId !== null &&
+      this.removeActiveEntryAndLeave(step.releaseId)
+    ) {
       this.updateNameTags(0);
       this.updateRenderOrder();
       this.updateStatsOverlay(performance.now(), true);
-      this.onAnimalReleased?.([step.releaseId]);
+      this.onCountChange?.();
+      if (timed.releaseId !== null) this.onAnimalReleased?.([timed.releaseId]);
     }
   }
 
@@ -2342,14 +2386,15 @@ export class DisplayScene {
       aspect: width / height,
       cameraZ: this.camera.position.z,
       cameraFovDeg: this.camera.fov,
-      crop: this.picture && !this.pendingImage && this.backgroundTexture
-        ? {
-            x: this.backgroundTexture.offset.x,
-            y: this.backgroundTexture.offset.y,
-            width: this.backgroundTexture.repeat.x,
-            height: this.backgroundTexture.repeat.y,
-          }
-        : undefined,
+      crop:
+        this.picture && !this.pendingImage && this.backgroundTexture
+          ? {
+              x: this.backgroundTexture.offset.x,
+              y: this.backgroundTexture.offset.y,
+              width: this.backgroundTexture.repeat.x,
+              height: this.backgroundTexture.repeat.y,
+            }
+          : undefined,
     };
   }
 
@@ -2364,9 +2409,10 @@ export class DisplayScene {
       minDepthZ: MIN_DEPTH_Z,
       maxDepthZ: MAX_DEPTH_Z,
       viewportMargin: VIEWPORT_MARGIN,
-      floorFraction: this.backdrop.image || this.waterScenery.hasFloor()
-        ? FLOOR_MAX_HEIGHT_FRACTION
-        : 0,
+      floorFraction:
+        this.backdrop.image || this.waterScenery.hasFloor()
+          ? FLOOR_MAX_HEIGHT_FRACTION
+          : 0,
       qrRect,
       reducedMotion: this.reducedMotion,
     };
@@ -2377,7 +2423,12 @@ export class DisplayScene {
     width: number,
     height: number,
   ): SwimBounds {
-    return getTankBoundsAtDepth(this.getTankEnvironment(null), z, width, height);
+    return getTankBoundsAtDepth(
+      this.getTankEnvironment(null),
+      z,
+      width,
+      height,
+    );
   }
 
   private readonly handleReducedMotionChange = (
@@ -2639,10 +2690,8 @@ export class DisplayScene {
         if (this.disposed || !this.contextLost) {
           return;
         }
-        attemptContextLostReload(
-          getSafeSessionStorage(),
-          Date.now(),
-          () => window.location.reload(),
+        attemptContextLostReload(getSafeSessionStorage(), Date.now(), () =>
+          window.location.reload(),
         );
       }, CONTEXT_LOST_RELOAD_DELAY_MS);
     }
@@ -2708,7 +2757,7 @@ export class DisplayScene {
     }
 
     const frameStart = performance.now();
-    this.stepTimedReleases();
+    this.stepReleases();
     const rawIntervalMs =
       this.lastFrameTime === null ? 0 : now - this.lastFrameTime;
     const rawDt = rawIntervalMs / 1000;
@@ -2726,9 +2775,7 @@ export class DisplayScene {
         crowdScale(this.fishEntries.length),
         dt,
       );
-      const stepDt = this.reducedMotion
-        ? dt * REDUCED_MOTION_SPEED_SCALE
-        : dt;
+      const stepDt = this.reducedMotion ? dt * REDUCED_MOTION_SPEED_SCALE : dt;
 
       const stageStep = stepStagecraft(this.stagecraft, dt);
       this.stagecraft = stageStep.state;
@@ -2839,10 +2886,15 @@ export class DisplayScene {
         } else {
           const effectiveSpeed =
             item.phase === "swimming"
-              ? entry.swimmer.speed * turnSpeedFactor(entry.swimmer.turnProgress)
+              ? entry.swimmer.speed *
+                turnSpeedFactor(entry.swimmer.turnProgress)
               : 0.7;
           if (!this.reducedMotion) {
-            entry.wavePhase = stepWavePhase(entry.wavePhase, effectiveSpeed, dt);
+            entry.wavePhase = stepWavePhase(
+              entry.wavePhase,
+              effectiveSpeed,
+              dt,
+            );
           }
           entry.waveUniforms.uWavePhase.value = entry.wavePhase;
           entry.waveUniforms.uBend.value = this.reducedMotion ? 0 : entry.bend;
@@ -2969,11 +3021,7 @@ export class DisplayScene {
       );
       this.qualityState = this.screenRate.limitedByScreen
         ? createQualityState()
-        : stepQuality(
-            this.qualityState,
-            rawIntervalMs,
-            rawIntervalMs / 1000,
-          );
+        : stepQuality(this.qualityState, rawIntervalMs, rawIntervalMs / 1000);
       if (this.qualityState.level !== prevLevel) {
         this.applyQualitySettings(false);
       }

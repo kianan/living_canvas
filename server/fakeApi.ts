@@ -1,3 +1,4 @@
+import { tankId, tankPlan } from "../src/shared/tank.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Connect, Plugin } from "vite";
@@ -142,11 +143,22 @@ export function createFakeApiMiddleware(): Connect.NextHandleFunction {
   const drawings = createDrawingsHandler({
     store,
     notifier: noopNotifier,
+    readPlan: (id) => membership.plan(id),
     async readProtection(id) {
       const row = membership.tanks.get(id);
       return row ? [{ protected: row.protected }] : [];
     },
   });
+
+  async function limitsFixture(request: Request) {
+    const params = new URL(request.url).searchParams;
+    const id = tankId.safeParse(params.get("s"));
+    const max = tankPlan.shape.maxAnimals.safeParse(Number(params.get("max")));
+    if (request.method !== "POST" || !id.success || !max.success)
+      return new Response(null, { status: 400 });
+    membership.testLimits.set(id.data, max.data);
+    return Response.json({ ok: true });
+  }
 
   // Cloud tests need to inspect drawings beyond the public newest 60.
   async function protectedFixture(request: Request) {
@@ -193,15 +205,17 @@ export function createFakeApiMiddleware(): Connect.NextHandleFunction {
     }
 
     const handler =
-      url.pathname === "/__test/protected"
-        ? protectedFixture
-        : url.pathname === "/api/me"
-          ? me
-          : url.pathname === "/api/tank"
-            ? tank
-            : url.pathname === DRAWINGS_PATH
-              ? drawings
-              : null;
+      url.pathname === "/__test/limits"
+        ? limitsFixture
+        : url.pathname === "/__test/protected"
+          ? protectedFixture
+          : url.pathname === "/api/me"
+            ? me
+            : url.pathname === "/api/tank"
+              ? tank
+              : url.pathname === DRAWINGS_PATH
+                ? drawings
+                : null;
     if (!handler) {
       next();
       return;

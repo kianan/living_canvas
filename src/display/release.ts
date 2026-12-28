@@ -252,3 +252,26 @@ export function stepRelease(
     releaseId,
   };
 }
+
+// Re-evaluate against the current cap each frame. A larger cap cancels any
+// remaining departures without having to cancel timers or re-add animals.
+export function stepPlanOverflow(
+  state: ReleaseState,
+  nowMs: number,
+  themeMax: number,
+  planMax: number | null,
+): StepReleaseResult {
+  if (
+    planMax === null ||
+    state.animals.length <= Math.min(themeMax, planMax) ||
+    (state.lastReleaseMs !== null &&
+      nowMs - state.lastReleaseMs < RELEASE_SPACING_MS)
+  )
+    return { state, releaseId: null };
+
+  const overflow = evictOverflowAnimals(state, state.animals.length - 1);
+  return {
+    state: { ...overflow.state, lastReleaseMs: nowMs },
+    releaseId: overflow.evictedIds[0],
+  };
+}

@@ -249,3 +249,87 @@ test("same-day aquariums show distinct local start times", async ({ page }) => {
     useInnerText: true,
   });
 });
+
+async function setGuestLimit(page: Page, id: string, max: number) {
+  const result = await page.request.post(`/__test/limits?s=${id}&max=${max}`);
+  expect(result.ok()).toBe(true);
+}
+
+async function expectAnimals(page: Page, ids: string[]) {
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect
+    .poll(() => page.evaluate(() => window.__lc?.display?.ids()), {
+      timeout: patient(15000),
+    })
+    .toEqual(ids);
+}
+
+test("the sixth replaces the oldest, and signing in restores stored animals on reload", async ({
+  page,
+}) => {
+  test.setTimeout(patient(60000));
+  const id = randomUUID();
+  await setGuestLimit(page, id, 5);
+  await page.addInitScript((s) => {
+    if (!localStorage.getItem("lc.sessionId")) {
+      localStorage.setItem("lc.sessionId", s);
+      localStorage.setItem(
+        "lc.tankKey." + s,
+        JSON.stringify({ key: crypto.randomUUID(), retry: true }),
+      );
+    }
+  }, id);
+  const url = "/display/?test=1";
+  await page.goto(url);
+  const link = new URL("/color/?s=" + id, page.url()).href;
+  await page.keyboard.press("s");
+  await expect(page.getByText(/0 of 5 animals/)).toBeVisible();
+  const ids: string[] = [];
+  for (let i = 0; i < 5; i++) ids.push(await send(page, link));
+  await expectAnimals(page, ids);
+  await expect(
+    page.getByText(/5 of 5 animals. The oldest makes room./),
+  ).toBeVisible();
+  await expect(page.getByText(/Sign in for 10/)).toBeVisible();
+  ids.push(await send(page, link));
+  await expectAnimals(page, ids.slice(1));
+  await page.reload();
+  await expectAnimals(page, ids.slice(1));
+  await signIn(page, randomUUID());
+  await expect(page.getByText("Saved to your account")).toBeVisible();
+  await expect(page.getByText(/of 10 animals/)).toBeVisible();
+  for (let i = 0; i < 4; i++) ids.push(await send(page, link));
+  await page.goto(url);
+  await expectAnimals(page, ids);
+});
+
+test("limits off keeps twelve animals on screen", async ({ page }) => {
+  const id = randomUUID();
+  await page.request.post("/api/tank", { data: { s: id, key: randomUUID() } });
+  await page.goto("/display/?test=1&s=" + id);
+  const link = new URL("/color/?s=" + id, page.url()).href;
+  const ids: string[] = [];
+  for (let i = 0; i < 12; i++) ids.push(await send(page, link));
+  await expectAnimals(page, ids);
+  await page.keyboard.press("s");
+  await expect(page.getByText(/The oldest makes room/)).toHaveCount(0);
+});
+
+test("a running display picks up seven guest places at the ten-minute check", async ({
+  page,
+}) => {
+  const id = randomUUID();
+  await page.request.post("/api/tank", { data: { s: id, key: randomUUID() } });
+  await setGuestLimit(page, id, 5);
+  await page.clock.install();
+  await page.goto("/display/?test=1&s=" + id);
+  await page.keyboard.press("s");
+  await expect(page.getByText(/0 of 5 animals/)).toBeVisible();
+  await setGuestLimit(page, id, 7);
+  await page.clock.fastForward(600000);
+  await expect(page.getByText(/0 of 7 animals/)).toBeVisible();
+  const link = new URL("/color/?s=" + id, page.url()).href;
+  const ids: string[] = [];
+  for (let i = 0; i < 7; i++) ids.push(await send(page, link));
+  await expectAnimals(page, ids);
+});

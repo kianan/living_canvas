@@ -1,3 +1,4 @@
+import { createSupabaseMembershipStore } from "../server/membershipStore.js";
 import { createClient } from "@supabase/supabase-js";
 import { createDrawingsHandler } from "../server/drawingsHandler.js";
 import {
@@ -57,6 +58,7 @@ function getOrCreateHandler():
   cachedHandler = createDrawingsHandler({
     store,
     notifier,
+    readPlan: createSupabaseMembershipStore(supabase).plan,
     async readProtection(id, signal) {
       const { data, error } = await supabase
         .from("lc_tanks")

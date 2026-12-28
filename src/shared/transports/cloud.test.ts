@@ -454,6 +454,27 @@ describe("CloudTransport", () => {
   });
 
   describe("subscribe", () => {
+    it("leaves newly exposed history for reload while delivering new arrivals", async () => {
+      vi.useFakeTimers();
+      const id = newId();
+      const older = makeDrawing(id, { createdAt: "2026-12-22T12:00:01.000Z" });
+      const known = makeDrawing(id, { createdAt: "2026-12-22T12:00:02.000Z" });
+      const arrival = makeDrawing(id, { createdAt: "2026-12-22T12:00:03.000Z" });
+      let drawings = [known];
+      const transport = new CloudTransport({
+        fetch: async () => jsonResponse({ drawings }),
+        document: new FakeDocument(),
+        window: new FakeWindow(),
+      });
+      const delivered: Drawing[] = [];
+      cleanups.push(transport.subscribe(id, (d) => delivered.push(d)));
+      await transport.list(id);
+      drawings = [older, known, arrival];
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(delivered).toEqual([arrival]);
+      expect(await transport.list(id)).toEqual(drawings);
+    });
+
     it("polls every 10 s and delivers each id once in oldest-first order", async () => {
       vi.useFakeTimers();
 

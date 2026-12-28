@@ -1,3 +1,4 @@
+import { createMemoryMembershipStore } from "./membershipStore.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { newId } from "../src/shared/id.js";
 import type { Drawing } from "../src/shared/types.js";
@@ -966,4 +967,56 @@ describe("protected drawing storage", () => {
     const { drawings } = (await response.json()) as { drawings: Drawing[] };
     expect(drawings.map((d) => d.id)).toEqual(ids.slice(-60));
   });
+});
+
+describe("plan list limits never remove stored drawings", () => {
+  it.each([
+    ["guest", 5],
+    ["member", 10],
+    ["premium", 7],
+    ["protected", 60],
+    ["off", 60],
+    ["error", 60],
+  ] as const)(
+    "%s lists the newest drawings oldest first",
+    async (mode, limit) => {
+      const store = createMemoryStore();
+      const membership = createMemoryMembershipStore(store);
+      const sessionId = newId();
+      await membership.register(sessionId, "hash");
+      membership.limitsOn = mode !== "off";
+      const tank = membership.tanks.get(sessionId)!;
+      tank.protected = mode === "protected";
+      if (mode === "member" || mode === "premium") {
+        tank.owner = newId();
+        tank.animals = 7;
+        membership.members.set(tank.owner, { plan: mode });
+      }
+      const ids = Array.from({ length: 12 }, () => newId());
+      for (const id of ids)
+        await store.save({
+          id,
+          sessionId,
+          templateId: "fish-basic",
+          png: makePng(1, 1),
+        });
+      const remove = vi.spyOn(store, "removeOldest");
+      const list = vi.spyOn(store, "list");
+      const handle = createDrawingsHandler({
+        store,
+        notifier: { drawingAdded: vi.fn() },
+        readPlan: async (id) => {
+          if (mode === "error") throw new Error();
+          return membership.plan(id);
+        },
+      });
+      const response = await handle(new Request(BASE_URL + "?s=" + sessionId));
+      expect(list).toHaveBeenCalledWith(sessionId, limit);
+      expect(
+        (await response.json()).drawings.map((d: Drawing) => d.id),
+      ).toEqual(ids.slice(-limit));
+      expect(remove).not.toHaveBeenCalled();
+      expect(await store.count(sessionId)).toBe(12);
+    },
+  );
 });

@@ -40,6 +40,7 @@ export interface DisplaySettingsMenuOptions {
   readonly showQrSettings?: ShowQrSettingsStore;
   readonly protectSettings?: ProtectSettingsStore;
   readonly staySettings?: AnimalsStaySettingsStore;
+  readonly animalCount?: HTMLElement;
   readonly account?: HTMLElement;
   readonly onOpen?: () => void;
   readonly onClose?: () => void;
@@ -384,6 +385,7 @@ export function createDisplaySettingsMenu(
 
   const rightColumn = document.createElement("div");
   rightColumn.className = "settings-menu-column";
+  if (options.animalCount) rightColumn.append(options.animalCount);
   if (options.account) rightColumn.append(options.account);
   rightColumn.append(actionsSection);
 
