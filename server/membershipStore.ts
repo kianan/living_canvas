@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { TankPlan } from "../src/shared/tank.js";
 import { inputs, planOfTank, unlimited, type PlanInputs } from "./plans.js";
@@ -46,6 +47,22 @@ async function bounded<T>(
   } finally {
     clearTimeout(timer);
   }
+}
+
+const protectionRows = z
+  .array(z.strictObject({ protected: z.boolean() }))
+  .max(1);
+
+type RemovalPolicy = "allow" | "keep" | "unknown";
+
+// Only an explicit false permits deletion. An empty result is a legacy tank.
+export function removalPolicy(
+  read: (signal: AbortSignal) => Promise<unknown>,
+): Promise<RemovalPolicy> {
+  return bounded<RemovalPolicy>(async (signal) => {
+    const rows = protectionRows.parse(await read(signal));
+    return rows[0]?.protected === false ? "allow" : "keep";
+  }, "unknown");
 }
 
 export function createSupabaseMembershipStore(

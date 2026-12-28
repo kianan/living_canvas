@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { newId } from "../src/shared/id.js";
 import type { Drawing } from "../src/shared/types.js";
 import { createDrawingsHandler } from "./drawingsHandler.js";
+import { createSupabaseStore, type SupabaseStorageBucket } from "./supabaseStore.js";
 import { createMemoryStore } from "./memoryStore.js";
 import type { DrawingStore, Notifier } from "./types.js";
 
@@ -490,7 +491,11 @@ describe("createDrawingsHandler", () => {
       const store = createMemoryStore();
       const removeOldestSpy = vi.spyOn(store, "removeOldest");
       const { notifier, calls } = createSpyNotifier();
-      const handler = createDrawingsHandler({ store, notifier });
+      const handler = createDrawingsHandler({
+        store,
+        notifier,
+        readProtection: async () => [{ protected: false }],
+      });
       const sessionId = newId();
       const storedIds: string[] = [];
       const png = makePng(32, 32);
@@ -606,6 +611,7 @@ describe("createDrawingsHandler", () => {
       const { notifier, calls } = createSpyNotifier();
       const handler = createDrawingsHandler({
         store: failingRemoveStore,
+        readProtection: async () => [{ protected: false }],
         notifier,
       });
 
@@ -736,5 +742,160 @@ describe("createDrawingsHandler", () => {
         error: "storage_error",
       });
     });
+  });
+});
+
+function populatedTank(count: number, read: () => Promise<unknown>) {
+  const sessionId = newId();
+  const ids = Array.from({ length: count }, () => newId());
+  let names = ids.map((id) => `${id}.fish-basic.png`);
+  const remove = vi.fn(async (paths: string[]) => {
+    names = names.filter((name) => !paths.includes(`${sessionId}/${name}`));
+    return { data: paths, error: null };
+  });
+  const bucket: SupabaseStorageBucket = {
+    remove,
+    async upload(path) {
+      names.push(path.split("/")[1]);
+      return { data: path, error: null };
+    },
+    async list(_, options) {
+      const { offset = 0, limit = 100, search = "", sortBy } = options ?? {};
+      const files = [...names, "extra.txt"].filter((name) =>
+        name.includes(search),
+      );
+      if (sortBy?.column === "created_at" && sortBy.order === "desc")
+        files.reverse();
+      return {
+        data: files.slice(offset, offset + limit).map((name) => ({ name })),
+        error: null,
+      };
+    },
+    async createSignedUrls(paths) {
+      return {
+        data: paths.map((path) => ({
+          path,
+          signedUrl: "https://example.test/" + path,
+        })),
+        error: null,
+      };
+    },
+  };
+  const store = createSupabaseStore({ from: () => bucket });
+  const save = vi.spyOn(store, "save");
+  const removeOldest = vi.spyOn(store, "removeOldest");
+  const handler = createDrawingsHandler({
+    store,
+    notifier: createSpyNotifier().notifier,
+    readProtection: read,
+  });
+  return {
+    ids,
+    store,
+    sessionId,
+    save,
+    removeOldest,
+    remove,
+    get: () => handler(new Request(`${BASE_URL}?s=${sessionId}`)),
+    send: (id = newId()) =>
+      handler(makePostRequest({ sessionId, id, templateId: "fish-basic" })),
+  };
+}
+
+describe("protected drawing storage", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe.each([
+    { kind: "ordinary", rows: [{ protected: false }] },
+    { kind: "protected", rows: [{ protected: true }] },
+    { kind: "legacy", rows: [] },
+    { kind: "unreadable", rows: [{ protected: "false" }] },
+  ])("$kind aquarium", ({ kind, rows }) => {
+    it.each([99, 100, 101, 499, 500])("handles %i drawings", async (count) => {
+      const read = vi.fn(async () => rows);
+      const tank = populatedTank(count, read);
+      const result = await tank.send();
+      expect(read).toHaveBeenCalledTimes(count >= 100 ? 1 : 0);
+      const evict = count >= 100 && kind === "ordinary";
+      expect(tank.removeOldest).toHaveBeenCalledTimes(evict ? 1 : 0);
+      expect(tank.remove.mock.calls.length > 0).toBe(evict);
+      if (kind === "unreadable" && count >= 100) {
+        expect(result.status).toBe(503);
+        expect(await result.json()).toEqual({ error: "storage_error" });
+        expect(tank.save).not.toHaveBeenCalled();
+      } else if (!evict && count === 500) {
+        expect(result.status).toBe(409);
+        expect(await result.json()).toEqual({ error: "tank_full" });
+        expect(tank.save).not.toHaveBeenCalled();
+      } else {
+        expect(result.status).toBe(201);
+        expect(await tank.store.count(tank.sessionId)).toBe(
+          evict ? 100 : count + 1,
+        );
+      }
+    });
+  });
+
+  it.each(["throw", "timeout", "null", "missing", "multiple"])(
+    "fails safely on %s",
+    async (failure) => {
+      vi.useFakeTimers();
+      const tank = populatedTank(100, async () => {
+        if (failure === "throw") throw new Error("offline");
+        if (failure === "timeout") return new Promise<never>(() => {});
+        if (failure === "null") return null;
+        if (failure === "missing") return [{}];
+        return [{ protected: false }, { protected: true }];
+      });
+      const pending = tank.send();
+      await vi.advanceTimersByTimeAsync(2000);
+      const result = await pending;
+      expect(result.status).toBe(503);
+      expect(await result.json()).toEqual({ error: "storage_error" });
+      expect(tank.save).not.toHaveBeenCalled();
+      expect(tank.removeOldest).not.toHaveBeenCalled();
+      expect(tank.remove).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([100, 250, 500])(
+    "saves once when sent twice, reaching %i",
+    async (count) => {
+      const tank = populatedTank(count - 1, async () => [{ protected: true }]);
+      const id = newId();
+      expect((await tank.send(id)).status).toBe(201);
+      const retry = await tank.send(id);
+      expect(retry.status).toBe(200);
+      expect(await retry.json()).toMatchObject({ id });
+      expect(await tank.store.count(tank.sessionId)).toBe(count);
+      expect(tank.save).toHaveBeenCalledTimes(1);
+      expect(tank.removeOldest).not.toHaveBeenCalled();
+      expect(tank.remove).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([100, 250, 500])(
+    "retries the oldest id at %i without writes",
+    async (count) => {
+      const tank = populatedTank(count, async () => [{ protected: true }]);
+      const result = await tank.send(tank.ids[0]);
+      expect(result.status).toBe(200);
+      expect(await result.json()).toMatchObject({ id: tank.ids[0] });
+      expect(await tank.store.count(tank.sessionId)).toBe(count);
+      expect(tank.save).not.toHaveBeenCalled();
+      expect(tank.removeOldest).not.toHaveBeenCalled();
+      expect(tank.remove).not.toHaveBeenCalled();
+    },
+  );
+
+  it("SupabaseStore counts 250 and lists the newest 60 despite unrelated files", async () => {
+    const { store, sessionId, ids, get } = populatedTank(250, async () => []);
+    expect(await store.count(sessionId)).toBe(250);
+    const response = await get();
+    expect(response.status).toBe(200);
+    const { drawings } = (await response.json()) as { drawings: Drawing[] };
+    expect(drawings.map((d) => d.id)).toEqual(ids.slice(-60));
   });
 });

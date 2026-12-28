@@ -1,3 +1,4 @@
+import { CloudTransportError } from "../shared/transports/cloud";
 import { cleanName } from "../shared/animalName";
 import { getTransport } from "../shared/transport";
 import type { ColoringCanvas } from "./canvas/ColoringCanvas";
@@ -74,7 +75,7 @@ export function createSendFlow({
     activeErrorEl = null;
   };
 
-  const showSendError = (): void => {
+  const showSendError = (error: unknown): void => {
     if (!activeErrorEl) {
       activeErrorEl = document.createElement("p");
       activeErrorEl.className = "send-error";
@@ -82,7 +83,10 @@ export function createSendFlow({
       activeErrorEl.setAttribute("role", "alert");
       sendPanel.append(activeErrorEl);
     }
-    activeErrorEl.textContent = SEND_ERROR_TEXT;
+    activeErrorEl.textContent =
+      error instanceof CloudTransportError && error.code === "tank_full"
+        ? "This aquarium is full. Your picture is still here."
+        : SEND_ERROR_TEXT;
   };
 
   const updateControls = (): void => {
@@ -249,9 +253,9 @@ export function createSendFlow({
         templateId,
         ...(cleanedName !== undefined ? { name: cleanedName } : {}),
       });
-    } catch {
+    } catch (error) {
       sendState = "idle";
-      showSendError();
+      showSendError(error);
       updateControls();
       return;
     }

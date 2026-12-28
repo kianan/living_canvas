@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Connect, Plugin } from "vite";
 import { createDrawingsHandler } from "./drawingsHandler.js";
@@ -136,7 +137,45 @@ export function createFakeApiMiddleware(): Connect.NextHandleFunction {
       };
     },
   });
-  const drawings = createDrawingsHandler({ store, notifier: noopNotifier });
+  const drawings = createDrawingsHandler({
+    store,
+    notifier: noopNotifier,
+    async readProtection(id) {
+      const row = membership.tanks.get(id);
+      return row ? [{ protected: row.protected }] : [];
+    },
+  });
+
+  // Cloud tests need to inspect drawings beyond the public newest 60.
+  async function protectedFixture(request: Request) {
+    const params = new URL(request.url).searchParams;
+    if (request.method === "POST") {
+      const sessionId = randomUUID();
+      const count = params.get("count") === "500" ? 500 : 100;
+      membership.tanks.set(sessionId, {
+        protected: true,
+        owner: null,
+        animals: null,
+        key_hash: null,
+      });
+      const png = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+        "base64",
+      );
+      const first = randomUUID();
+      for (let i = 0; i < count; i++) {
+        await store.save({
+          sessionId,
+          id: i ? randomUUID() : first,
+          templateId: "fish-basic",
+          png,
+        });
+      }
+      return Response.json({ sessionId, first });
+    }
+    const all = await store.list(params.get("s") ?? "", Infinity);
+    return Response.json(all.map((drawing) => drawing.id));
+  }
 
   return (req, res, next) => {
     const rawUrl = req.url ?? "/";
@@ -150,13 +189,15 @@ export function createFakeApiMiddleware(): Connect.NextHandleFunction {
     }
 
     const handler =
-      url.pathname === "/api/me"
-        ? me
-        : url.pathname === "/api/tank"
-          ? tank
-          : url.pathname === DRAWINGS_PATH
-            ? drawings
-            : null;
+      url.pathname === "/__test/protected"
+        ? protectedFixture
+        : url.pathname === "/api/me"
+          ? me
+          : url.pathname === "/api/tank"
+            ? tank
+            : url.pathname === DRAWINGS_PATH
+              ? drawings
+              : null;
     if (!handler) {
       next();
       return;

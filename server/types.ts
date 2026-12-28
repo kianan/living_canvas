@@ -16,7 +16,8 @@ export interface DrawingStore {
     name?: string;
   }): Promise<"created" | "exists">;
   list(sessionId: string, limit: number): Promise<StoredDrawing[]>; // the newest `limit`, returned oldest first
-  count(sessionId: string): Promise<number>; // may stop counting at 101
+  find?(sessionId: string, id: string): Promise<StoredDrawing | undefined>;
+  count(sessionId: string): Promise<number>;
   removeOldest(sessionId: string, keep: number): Promise<number>; // deletes oldest drawings so at most `keep` remain
 }
 

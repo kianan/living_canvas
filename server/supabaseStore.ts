@@ -5,7 +5,7 @@ import type { DrawingStore, StoredDrawing } from "./types.js";
 
 export const TANKS_BUCKET = "tanks";
 export const SIGNED_URL_TTL_SECONDS = 24 * 60 * 60;
-const COUNT_LIMIT = 101;
+const COUNT_PAGE_SIZE = 101;
 const ID_LOOKUP_LIMIT = 10;
 const REMOVE_PAGE_SIZE = 100;
 const DELETE_BATCH_SIZE = 100;
@@ -240,26 +240,48 @@ export class SupabaseStore implements DrawingStore {
     return "created";
   }
 
-  async list(sessionId: string, limit: number): Promise<StoredDrawing[]> {
-    if (limit <= 0) {
-      return [];
+  // Page through raw objects, including placeholders and unrelated files.
+  private async *pages(
+    folder: string,
+    pageSize: number,
+    newest: boolean,
+    id?: string,
+  ) {
+    const bucket = this.storage.from(TANKS_BUCKET);
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await bucket.list(folder, {
+        limit: pageSize,
+        ...(offset ? { offset } : {}),
+        ...(newest
+          ? { sortBy: { column: "created_at", order: "desc" } as const }
+          : {}),
+        ...(id ? { search: `${id}.` } : {}),
+      });
+      if (error !== null) throw toThrownError(error, "Storage list failed");
+      if (!data) {
+        if (newest && !id) return;
+        throw new Error("Storage count unavailable");
+      }
+      yield data;
+      if (data.length < pageSize) return;
     }
+  }
 
+  async find(
+    sessionId: string,
+    id: string,
+  ): Promise<StoredDrawing | undefined> {
+    return (await this.list(sessionId, ID_LOOKUP_LIMIT, id))[0];
+  }
+
+  async list(
+    sessionId: string,
+    limit: number,
+    id?: string,
+  ): Promise<StoredDrawing[]> {
+    if (limit <= 0) return [];
     const folder = sessionId.toLowerCase();
     const bucket = this.storage.from(TANKS_BUCKET);
-    const { data, error } = await bucket.list(folder, {
-      limit,
-      sortBy: { column: "created_at", order: "desc" },
-    });
-
-    if (error !== null) {
-      throw toThrownError(error, "Storage list failed");
-    }
-
-    if (data === null || data.length === 0) {
-      return [];
-    }
-
     const candidates: Array<{
       id: string;
       templateId: string;
@@ -268,18 +290,20 @@ export class SupabaseStore implements DrawingStore {
       createdAt: string;
     }> = [];
 
-    for (const item of data.slice(0, limit)) {
-      const parsed = parseDrawingFileName(item.name);
-      if (parsed === null) {
-        continue;
+    const target = id ? 1 : limit;
+    for await (const page of this.pages(folder, limit, true, id)) {
+      for (const item of page) {
+        const parsed = parseDrawingFileName(item.name);
+        if (!parsed || (id && parsed.id.toLowerCase() !== id.toLowerCase()))
+          continue;
+        candidates.push({
+          ...parsed,
+          path: `${folder}/${item.name}`,
+          createdAt: typeof item.created_at === "string" ? item.created_at : "",
+        });
+        if (candidates.length === target) break;
       }
-      candidates.push({
-        id: parsed.id,
-        templateId: parsed.templateId,
-        ...(parsed.name !== undefined ? { name: parsed.name } : {}),
-        path: `${folder}/${item.name}`,
-        createdAt: typeof item.created_at === "string" ? item.created_at : "",
-      });
+      if (candidates.length === target) break;
     }
 
     if (candidates.length === 0) {
@@ -297,6 +321,7 @@ export class SupabaseStore implements DrawingStore {
     }
 
     if (signedData === null || signedData.length === 0) {
+      if (id) throw new Error("Drawing URL unavailable");
       return [];
     }
 
@@ -319,6 +344,7 @@ export class SupabaseStore implements DrawingStore {
     for (const item of ordered) {
       const imageUrl = signedByPath.get(item.path);
       if (imageUrl === undefined) {
+        if (id) throw new Error("Drawing URL unavailable");
         continue;
       }
       drawings.push({
@@ -335,27 +361,17 @@ export class SupabaseStore implements DrawingStore {
   }
 
   async count(sessionId: string): Promise<number> {
-    const folder = sessionId.toLowerCase();
-    const { data, error } = await this.storage
-      .from(TANKS_BUCKET)
-      .list(folder, { limit: COUNT_LIMIT });
-
-    if (error !== null) {
-      throw toThrownError(error, "Storage count failed");
-    }
-
-    if (!Array.isArray(data)) {
-      throw new Error("Storage count unavailable");
-    }
-
-    let validCount = 0;
-    for (const item of data) {
-      if (parseDrawingFileName(item.name) !== null) {
-        validCount += 1;
+    let count = 0;
+    for await (const page of this.pages(
+      sessionId.toLowerCase(),
+      COUNT_PAGE_SIZE,
+      false,
+    )) {
+      for (const item of page) {
+        if (parseDrawingFileName(item.name)) count++;
       }
     }
-
-    return validCount;
+    return count;
   }
 
   async removeOldest(sessionId: string, keep: number): Promise<number> {
