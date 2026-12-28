@@ -38,6 +38,7 @@ export default defineConfig(({ command }) => ({
     rolldownOptions: {
       input: {
         main: resolveHtml("./index.html"),
+        privacy: resolveHtml("./privacy/index.html"),
         color: resolveHtml("./color/index.html"),
         display: resolveHtml("./display/index.html"),
       },

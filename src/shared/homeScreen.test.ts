@@ -16,6 +16,11 @@ interface PageExpectation {
 const PAGES: readonly PageExpectation[] = [
   { file: "index.html", appleTitle: "Living Canvas", themeColor: "#dbeafe" },
   {
+    file: "privacy/index.html",
+    appleTitle: "Living Canvas",
+    themeColor: "#dbeafe",
+  },
+  {
     file: "color/index.html",
     appleTitle: "Color",
     themeColor: "#dbeafe",
