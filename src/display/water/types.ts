@@ -1,8 +1,13 @@
 export const KNOWN_SCENERY = ["rays", "floor", "seaweed", "bubbles"] as const;
 
-export type SceneryName = (typeof KNOWN_SCENERY)[number];
+const PICTURE_SCENERY = ["drift", "twinkle", "glow"] as const;
+export type SceneryName =
+  (typeof KNOWN_SCENERY)[number] | (typeof PICTURE_SCENERY)[number];
 
-const KNOWN_SCENERY_SET: ReadonlySet<string> = new Set<string>(KNOWN_SCENERY);
+const KNOWN_SCENERY_SET: ReadonlySet<string> = new Set<string>([
+  ...KNOWN_SCENERY,
+  ...PICTURE_SCENERY,
+]);
 
 /** Maximum fraction of viewport height occupied by the sandy floor at the bottom. */
 export const FLOOR_MAX_HEIGHT_FRACTION = 0.12;
@@ -11,6 +16,7 @@ export interface WaterViewport {
   readonly width: number;
   readonly height: number;
   readonly aspect: number;
+  readonly crop?: ReturnType<typeof import("../backdrop").backdropCrop>;
   readonly cameraZ: number;
   readonly cameraFovDeg: number;
 }
@@ -41,6 +47,9 @@ export interface WaterPalette {
   readonly seaweedBackTip: RgbColor;
   readonly seaweedFrontBase: RgbColor;
   readonly seaweedFrontTip: RgbColor;
+  readonly driftColor: RgbColor;
+  readonly starColor: RgbColor;
+  readonly glowColor: RgbColor;
   readonly bubbleRim: RgbColor;
 }
 
@@ -94,8 +103,7 @@ export function visibleSizeAtZ(
   const distance = Math.max(0.1, view.cameraZ - z);
   const safeAspect =
     Number.isFinite(view.aspect) && view.aspect > 0 ? view.aspect : 16 / 9;
-  const height =
-    2 * distance * Math.tan((view.cameraFovDeg * Math.PI) / 360);
+  const height = 2 * distance * Math.tan((view.cameraFovDeg * Math.PI) / 360);
   const width = height * safeAspect;
   return { width, height };
 }
@@ -160,6 +168,9 @@ export function deriveWaterPalette(
     seaweedBackTip: mixRgb({ r: 0.14, g: 0.52, b: 0.44 }, top, 0.22),
     seaweedFrontBase: mixRgb({ r: 0.1, g: 0.44, b: 0.34 }, bottom, 0.3),
     seaweedFrontTip: mixRgb({ r: 0.2, g: 0.62, b: 0.46 }, top, 0.18),
+    driftColor: mixRgb(top, parseHexRgb("#ffffff"), 0.8),
+    starColor: mixRgb(top, parseHexRgb("#fffaff"), 0.9),
+    glowColor: parseHexRgb("#ffda94"),
     bubbleRim: mixRgb(top, { r: 0.92, g: 0.98, b: 1.0 }, 0.8),
   };
 }

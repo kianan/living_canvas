@@ -20,6 +20,20 @@ Three small new effects in `src/display/water/`, each with `update`, `resize`, `
 
 A place in the picture stays the same place when the picture is cut for another screen shape.
 
+## Files
+- New: `src/display/water/drift.ts`, `twinkle.ts`, `glow.ts`, each with its math in `…Math.ts` beside it, like `bubbles.ts` and `bubblesMath.ts`.
+- `src/display/water/index.ts` (creating the effects), `src/display/water/types.ts` (names, colors), `src/shared/types.ts` (schema for the places of the lights), `public/themes/aquarium/theme.json`.
+- `src/display/backdrop.ts` has `backdropCrop`, which says what part of the picture is on the screen: use it for `glow`. `scene.ts` only where the crop has to be passed on.
+- `src/display/backdrop.test.ts` compares the entry of the lagoon: it stays as it is.
+
+## Places of the lights
+Parts of the picture's width from the left and height **from the top**:
+| Backdrop | Lights |
+|---|---|
+| `wreck` | windows 0.825 / 0.763 and 0.846 / 0.772 (small); chest 0.122 / 0.84 (larger, soft) |
+| `sunset` | sun 0.195 / 0.12 (large, soft) |
+| `bowl` | window 0.09 / 0.24 (large, very soft) |
+
 ## Acceptance criteria
 1. Unit tests for each effect over a simulated minute: limits of place, number and brightness; the same result for long and short steps; nothing moves with reduced motion.
 2. Unit test: `glow` stays on its place in the picture on 16:9, 4:3, 21:9 and portrait, and isn't drawn when that place is cut off.

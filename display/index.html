@@ -25,6 +25,17 @@
     </style>
     <script>
       try {
+        const saved = JSON.parse(localStorage.getItem("lc.backdrop") || "null");
+        const colors = __BACKDROP_COLORS__;
+        const choice = colors.find((item) => item.id === saved?.id) ?? colors[0];
+        if (choice) {
+          document.documentElement.style.setProperty("--water-top", choice.top);
+          document.documentElement.style.setProperty("--water-bottom", choice.bottom);
+        }
+      } catch {
+        // The manifest supplies the default colors.
+      }
+      try {
         const raw = window.localStorage.getItem("lc.showQr");
         if (raw !== null) {
           const parsed = JSON.parse(raw);

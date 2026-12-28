@@ -8,7 +8,13 @@ export interface DisplayRendererInfo {
 }
 
 export interface DisplaySceneryInfo {
+  readonly backdropId: string;
+  readonly imageLoaded: boolean;
+  readonly imageLoading: boolean;
+  /** Original water layers, retained for callers inspecting the tank. */
   readonly active: readonly string[];
+  /** All instantiated effects, including those on painted backdrops. */
+  readonly effects: readonly string[];
   readonly floorTopFraction: number | null;
   readonly floorBottomFraction: number | null;
   readonly seaweedLeftMaxFraction: number | null;

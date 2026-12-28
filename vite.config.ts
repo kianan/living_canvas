@@ -1,5 +1,10 @@
 import { defineConfig } from "vite";
+import aquarium from "./public/themes/aquarium/theme.json" with { type: "json" };
 import { fakeApiPlugin } from "./server/fakeApi.js";
+
+// Let the display resolve a saved id before the asynchronous theme request.
+const gradients =
+  aquarium.backdrops?.map(({ id, top, bottom }) => ({ id, top, bottom })) ?? [];
 
 function resolveHtml(relativePath: string): string {
   const pathname = decodeURIComponent(
@@ -9,7 +14,17 @@ function resolveHtml(relativePath: string): string {
 }
 
 export default defineConfig(({ command }) => ({
-  plugins: [fakeApiPlugin()],
+  plugins: [
+    fakeApiPlugin(),
+    {
+      name: "display-backdrop-colors",
+      transformIndexHtml(html) {
+        return html.replace("__BACKDROP_COLORS__", () =>
+          JSON.stringify(gradients).replaceAll("<", "\\u003c"),
+        );
+      },
+    },
+  ],
   define: {
     __LC_FAKE_API__: JSON.stringify(process.env.LC_FAKE_API === "1"),
     __LC_ANALYTICS_ENABLED__: JSON.stringify(
