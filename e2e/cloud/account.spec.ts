@@ -182,7 +182,7 @@ test("guest settings offer Google sign-in for grown-ups", async ({ page }) => {
   await page.keyboard.press("s");
   const menu = page.getByTestId("settings-menu");
   await expect(menu.getByLabel("Aquarium name")).toBeVisible();
-  const account = menu.locator(":scope > :visible").nth(1);
+  const account = menu.locator(".settings-account");
   await expect(account.getByRole("heading", { name: "Account" })).toBeVisible();
   await expect(
     account.getByText("For grown-ups. Children don't need an account.", {

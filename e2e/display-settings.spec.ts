@@ -269,7 +269,9 @@ test("AC3: open and close with button, S, Escape, click outside, and X; focus re
   await gear.click();
   await expect(menu).toBeVisible();
   await expect(menu.locator(":focus")).toHaveCount(1);
-  await page.mouse.click(240, 320);
+  // The centered menu keeps a 16 px margin, so (8, 8) is outside it
+  // at every viewport size.
+  await page.mouse.click(8, 8);
   await expect(menu).toBeHidden();
   await expect(gear).toBeFocused();
 
@@ -494,11 +496,15 @@ test("AC7: nothing overlaps at 1920x1080, 1280x720, and 1024x768 with ?stats=1 a
       ).toBeLessThanOrEqual(vp.height);
     }
 
-    // No pair of overlays overlaps.
+    // No pair of overlays overlaps, except pairs involving the centered
+    // settings menu, which lies on top of the other overlays.
     for (let i = 0; i < layout.rects.length; i += 1) {
       for (let j = i + 1; j < layout.rects.length; j += 1) {
         const a = layout.rects[i];
         const b = layout.rects[j];
+        if (a.name === "settings-menu" || b.name === "settings-menu") {
+          continue;
+        }
         expect(
           rectsOverlap(a, b),
           `${vp.width}x${vp.height}: ${a.name} overlaps ${b.name}`,

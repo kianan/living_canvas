@@ -375,15 +375,20 @@ export function createDisplaySettingsMenu(
   clearButton.textContent = CLEAR_BUTTON_LABEL;
   actionsSection.append(clearButton);
 
-  menu.append(
-    header,
-    nameField,
-    showQrField,
-    protectField,
-    stayField,
-    actionsSection,
-  );
-  if (options.account) header.after(options.account);
+  const columns = document.createElement("div");
+  columns.className = "settings-menu-columns";
+
+  const leftColumn = document.createElement("div");
+  leftColumn.className = "settings-menu-column";
+  leftColumn.append(nameField, showQrField, protectField, stayField);
+
+  const rightColumn = document.createElement("div");
+  rightColumn.className = "settings-menu-column";
+  if (options.account) rightColumn.append(options.account);
+  rightColumn.append(actionsSection);
+
+  columns.append(leftColumn, rightColumn);
+  menu.append(header, columns);
   container.append(gearButton, menu);
 
   const resetClearConfirm = (): void => {
