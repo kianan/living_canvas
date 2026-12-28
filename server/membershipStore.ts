@@ -22,7 +22,8 @@ const hour = 3600000;
 export interface MembershipStore {
   verify(token: string): Promise<string | null>;
   claim(id: string, hash: string | null, user: string): Promise<boolean>;
-  plan(id: string): Promise<ReturnType<typeof planSnapshot>>;
+  // null means unlimited, undefined means the lookup failed.
+  plan(id: string): Promise<ReturnType<typeof planSnapshot> | undefined>;
   register(id: string, keyHash: string): Promise<boolean>;
 }
 
@@ -127,8 +128,8 @@ export function createSupabaseMembershipStore(
           .rpc("lc_plan_inputs", { tank_id: id })
           .abortSignal(signal)
           .retry(false);
-        return error ? null : planSnapshot(inputs.parse(data));
-      }, null);
+        return error ? undefined : planSnapshot(inputs.parse(data));
+      }, undefined);
     },
     register(id, keyHash) {
       return bounded(async (signal) => {

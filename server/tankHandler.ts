@@ -18,6 +18,12 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+function unavailablePlan(): Response {
+  const response = json(unlimited);
+  response.headers.set("X-Plan-Unavailable", "1");
+  return response;
+}
+
 export function createTankHandler(store: MembershipStore | null) {
   return async (request: Request): Promise<Response> => {
     if (request.method === "GET") {
@@ -25,6 +31,7 @@ export function createTankHandler(store: MembershipStore | null) {
       if (!id.success) return json({ error: "invalid_request" }, 400);
       try {
         const snapshot = await store?.plan(id.data);
+        if (snapshot === undefined) return unavailablePlan();
         if (!snapshot) return json(unlimited);
         const response = json(tankPlan.parse(snapshot.plan));
         response.headers.set("X-Animal-Limit", "active");
@@ -32,7 +39,7 @@ export function createTankHandler(store: MembershipStore | null) {
           response.headers.set("X-Sign-In-Max", String(snapshot.signInMax));
         return response;
       } catch {
-        return json(unlimited);
+        return unavailablePlan();
       }
     }
     if (request.method !== "POST")

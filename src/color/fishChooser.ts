@@ -47,6 +47,8 @@ export interface FishChooserOptions {
   readonly initialTemplateId: string;
   readonly initialSvgString: string;
   readonly allTemplateIds: readonly string[];
+  readonly resolveTypes?: () => Promise<readonly string[]>;
+  readonly canReplaceInitial?: () => boolean;
   readonly templateNames?: Readonly<Record<string, string>>;
   readonly restoredDrafts?: readonly RestoredFishDraft[];
   readonly isLocked: () => boolean;
@@ -145,6 +147,8 @@ export function createFishChooser({
   initialTemplateId,
   initialSvgString,
   allTemplateIds,
+  resolveTypes,
+  canReplaceInitial,
   templateNames,
   restoredDrafts = [],
   isLocked,
@@ -224,7 +228,9 @@ export function createFishChooser({
     if (!button || buttonRemoved) {
       return;
     }
-    const readyWithChoices = extraTemplatesSettled && templates.length > 1;
+    const readyWithChoices =
+      extraTemplatesSettled &&
+      templates.some((item) => item.id !== currentTemplateId);
     button.disabled = isLocked() || !readyWithChoices;
   };
 
@@ -302,7 +308,11 @@ export function createFishChooser({
   };
 
   const openChooser = (mode: ChooserMode): void => {
-    if (templates.length <= 1 || isLocked()) {
+    if (
+      !extraTemplatesSettled ||
+      !templates.some((item) => item.id !== currentTemplateId) ||
+      isLocked()
+    ) {
       return;
     }
 
@@ -478,9 +488,10 @@ export function createFishChooser({
   });
 
   // Load the remaining templates in the background after the first template is ready.
-  const remainingIds = allTemplateIds.filter((id) => id !== initialTemplate.id);
-  if (remainingIds.length > 0) {
-    void Promise.allSettled(
+  const loadChoices = async (): Promise<void> => {
+    const allowed = resolveTypes ? await resolveTypes() : allTemplateIds;
+    const remainingIds = allowed.filter((id) => id !== initialTemplate.id);
+    const results = await Promise.allSettled(
       remainingIds.map(async (id): Promise<LoadedTemplate> => {
         const svgString = await loadTemplateSvg(themeName, id);
         const parsed = parseTemplateSvg(svgString);
@@ -491,33 +502,49 @@ export function createFishChooser({
           outlineDataUrl: parsed.outlineDataUrl,
         };
       }),
-    ).then((results) => {
-      for (let i = 0; i < results.length; i += 1) {
-        const result = results[i];
-        if (result.status === "fulfilled") {
-          templates.push(result.value);
-          getDraft(result.value.id);
-        } else {
-          console.warn(
-            `Could not load template "${remainingIds[i]}":`,
-            result.reason,
-          );
-        }
-      }
-
-      templates.sort(
-        (a, b) => allTemplateIds.indexOf(a.id) - allTemplateIds.indexOf(b.id),
-      );
-
-      extraTemplatesSettled = true;
-      if (templates.length <= 1) {
-        button?.remove();
-        buttonRemoved = true;
+    );
+    if (!allowed.includes(initialTemplate.id)) templates.length = 0;
+    for (let i = 0; i < results.length; i += 1) {
+      const result = results[i];
+      if (result.status === "fulfilled") {
+        templates.push(result.value);
+        getDraft(result.value.id);
       } else {
-        syncButtonState();
+        console.warn(
+          `Could not load template "${remainingIds[i]}":`,
+          result.reason,
+        );
       }
+    }
+
+    templates.sort(
+      (a, b) => allTemplateIds.indexOf(a.id) - allTemplateIds.indexOf(b.id),
+    );
+
+    // A plan change may hide a cached draft. Never interrupt new paint or a send.
+    if (
+      templates.length &&
+      !allowed.includes(currentTemplateId) &&
+      !isLocked() &&
+      canReplaceInitial?.()
+    ) {
+      await switchToTemplate(templates[0].id);
+    }
+    extraTemplatesSettled = true;
+    if (
+      templates.length <= 1 &&
+      templates.every((item) => item.id === currentTemplateId)
+    ) {
+      button?.remove();
+      buttonRemoved = true;
+    } else {
+      syncButtonState();
+    }
+  };
+  if (button)
+    queueMicrotask(() => {
+      void loadChoices();
     });
-  }
 
   return {
     button,

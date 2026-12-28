@@ -235,13 +235,20 @@ export function createDrawingsHandler({
 
       try {
         const currentCount = await store.count(sessionId);
-        if (currentCount >= MAX_DRAWINGS_PER_TANK) {
+        const snapshot = await readPlan?.(sessionId.toLowerCase()).catch(
+          () => null,
+        );
+        const types = snapshot?.plan.types;
+        const refused = types != null && !types.includes(templateId);
+        if (refused || currentCount >= MAX_DRAWINGS_PER_TANK) {
           const existing = store.find
             ? await store.find(sessionId, id)
             : (await store.list(sessionId, currentCount)).find(
                 (d) => d.id === id,
               );
           if (existing) return jsonResponse(200, toDrawing(existing));
+
+          if (refused) return errorResponse(403, "type_not_available");
 
           const decision = readProtection
             ? await removalPolicy((signal) => readProtection(sessionId, signal))

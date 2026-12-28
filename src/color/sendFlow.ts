@@ -83,6 +83,14 @@ export function createSendFlow({
       activeErrorEl.setAttribute("role", "alert");
       sendPanel.append(activeErrorEl);
     }
+    if (
+      error instanceof CloudTransportError &&
+      error.code === "type_not_available"
+    ) {
+      activeErrorEl.textContent =
+        "This animal can't swim here. Pick another one.";
+      return;
+    }
     activeErrorEl.textContent =
       error instanceof CloudTransportError && error.code === "tank_full"
         ? "This aquarium is full. Your picture is still here."

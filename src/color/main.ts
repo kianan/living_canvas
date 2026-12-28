@@ -6,6 +6,7 @@ import { isTestMode, registerTestHooks } from "../shared/testHooks";
 import { loadTheme } from "../shared/theme";
 import { getTransport } from "../shared/transport";
 import type { ThemeManifest } from "../shared/types";
+import { fetchTypes, startupTypes } from "./availableTypes";
 import { ColoringCanvas } from "./canvas/ColoringCanvas";
 import {
   createDraftAutoSaver,
@@ -42,7 +43,8 @@ function installTouchGuards(): void {
     if (event.cancelable) event.preventDefault();
   };
   const opts: AddEventListenerOptions = { passive: false, capture: true };
-  for (const type of GUARDED_EVENTS) window.addEventListener(type, prevent, opts);
+  for (const type of GUARDED_EVENTS)
+    window.addEventListener(type, prevent, opts);
 }
 
 function initHeader(app: HTMLElement, headingText: string): HTMLElement {
@@ -93,12 +95,14 @@ async function initColorPage(
     themeTitle.textContent = theme.title;
   } catch {
     themeTitle.textContent = "Could not load the theme";
-    if (sessionId !== null) showStatus(app, "template-error", TEMPLATE_ERROR_TEXT);
+    if (sessionId !== null)
+      showStatus(app, "template-error", TEMPLATE_ERROR_TEXT);
     return;
   }
 
   if (sessionId === null) return;
-  const firstTemplateId = theme.templates[0];
+  const initialTypes = startupTypes(theme, sessionId);
+  const firstTemplateId = initialTypes[0];
   if (!firstTemplateId) {
     showStatus(app, "template-error", TEMPLATE_ERROR_TEXT);
     return;
@@ -118,7 +122,7 @@ async function initColorPage(
     let initialTemplateId = firstTemplateId;
     let svgString: string;
     const rememberedId = tankDrafts.activeTemplateId;
-    if (rememberedId && theme.templates.includes(rememberedId)) {
+    if (rememberedId && initialTypes.includes(rememberedId)) {
       try {
         svgString = await loadTemplateSvg(theme.name, rememberedId);
         initialTemplateId = rememberedId;
@@ -138,15 +142,18 @@ async function initColorPage(
       sendFlow?.syncCanvasState();
       toolbar?.syncState(sendFlow?.isLocked() ?? false);
     };
+    let edited = false;
     const canvas = new ColoringCanvas(svgString, canvasSurface, {
       onChange: syncUi,
       onStrokeStart: () => {
+        edited = true;
         autoSaver?.onStrokeStart();
       },
       onStrokeEnd: () => {
         autoSaver?.onStrokeEnd();
       },
       onPaintCommit: () => {
+        edited = true;
         autoSaver?.onPaintCommit();
       },
     });
@@ -185,6 +192,11 @@ async function initColorPage(
       initialTemplateId,
       initialSvgString: svgString,
       allTemplateIds: theme.templates,
+      resolveTypes:
+        import.meta.env.VITE_TRANSPORT === "cloud"
+          ? () => fetchTypes(theme, sessionId)
+          : undefined,
+      canReplaceInitial: () => !edited,
       templateNames: theme.names,
       restoredDrafts: tankDrafts.drafts,
       isLocked: () => sendFlow?.isLocked() ?? false,
@@ -210,6 +222,7 @@ async function initColorPage(
       isLocked: () => sendFlow?.isLocked() ?? false,
       getCurrentName: () => fishChooser.getCurrentName(),
       onCommitName: (nextName) => {
+        edited = true;
         sendFlow?.clearError();
         fishChooser.setCurrentName(nextName);
         nameTag?.syncName(fishChooser.getCurrentName());
@@ -260,6 +273,7 @@ async function initColorPage(
         nameTag?.syncLocked(locked);
       },
       onBeforeSend: async () => {
+        edited = true;
         await autoSaver?.ensureSavedBeforeSend();
       },
       onSent: async (info) => {
