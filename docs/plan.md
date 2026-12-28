@@ -115,7 +115,7 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 | member-01 ✅ | Google sign-in for the project | — |
 | member-02 ✅ | Plans and tanks in the database | — |
 | member-03 ✅ | Sign in on the big screen | member-01, member-02 |
-| member-04 🤖 | My aquariums | member-12 |
+| member-04 ✅ | My aquariums | member-12 |
 | member-05 ✅ | Protect the aquariums from before (run 2026-12-28; once more in member-10) | member-02 |
 | member-06 🤖 | As many animals as the plan allows | member-04, member-05 |
 | member-07 🤖 | The types that belong to the plan | member-04, member-05 |
@@ -126,7 +126,7 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 | member-12 ✅ | Show "Sign in with Google" again | member-13, member-11 |
 | member-13 ✅ | Privacy page, and a first page that says what this is (Google asks for both) | — |
 | member-14 ✅ | The privacy page answers Google's questions: what we get, use, store and share | member-13 |
-| member-15 🤖 | Nobody can claim an aquarium from before; built on top of member-04, goes live with it | member-04 |
+| member-15 ✅ | Nobody can claim an aquarium from before; built on top of member-04, goes live with it | member-04 |
 
 **Membership demo:** a guest's sixth fish makes the first one leave; after signing in, ten fit, and the same aquarium opens on another screen.
 
