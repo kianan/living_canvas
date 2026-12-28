@@ -248,7 +248,7 @@ html.qr-hidden .qr-card {
   overflow-y: auto;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 28px;
+  column-gap: 20px;
   padding: 4px 20px 20px;
 }
 
@@ -265,6 +265,7 @@ html.qr-hidden .qr-card {
 }
 
 .settings-menu-column:first-child {
+  padding-right: 20px;
   border-right: 1px solid rgba(255, 255, 255, 0.16);
 }
 
@@ -275,6 +276,8 @@ html.qr-hidden .qr-card {
   }
 
   .settings-menu-column:first-child {
+    padding-right: 0;
+    padding-bottom: 16px;
     border-right: none;
     border-bottom: 1px solid rgba(255, 255, 255, 0.16);
   }

@@ -227,3 +227,45 @@ for (const viewport of [
     await expect(button).toBeInViewport({ ratio: 1 });
   });
 }
+
+test("four aquariums fit in landscape settings without clipping the open row", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1180, height: 688 });
+  await pretendGoogle(page);
+  await (await open(page)).click();
+  const menu = page.getByTestId("settings-menu");
+  await expect(menu).toContainText("River · Member");
+  // Keep the signed-in aquarium and add three siblings to the account response.
+  await page.route("**/api/me*", async (route) => {
+    const response = await route.fetch();
+    const account: { tanks?: { id: string; name: string }[] } =
+      await response.json();
+    const current = account.tanks?.[0];
+    if (current) {
+      account.tanks = [
+        current,
+        ...["Lagoon", "Reef", "Bay"].map((name) => ({
+          ...current,
+          id: randomUUID(),
+          name,
+        })),
+      ];
+    }
+    await route.fulfill({ response, json: account });
+  });
+  await page.reload();
+  await page.keyboard.press("s");
+  await expect(menu).toContainText("River · Member");
+  const rows = menu.locator(".aquarium-list > *");
+  await expect(rows).toHaveCount(4);
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await expect(menu.getByTestId("clear-all-animals")).toBeInViewport({
+    ratio: 1,
+  });
+  const current = rows.filter({ hasText: /open now/i });
+  await expect(current).toBeVisible();
+  expect(
+    await current.evaluate((row) => row.scrollHeight <= row.clientHeight),
+  ).toBe(true);
+});
