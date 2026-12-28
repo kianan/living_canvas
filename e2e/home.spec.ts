@@ -119,6 +119,15 @@ test.describe("static home page", () => {
   });
 });
 
+test.describe("without JavaScript", () => {
+  test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  test("initial phone load stays within 300 kB without scripts", async ({
+    page,
+  }) => {
+    await checkInitialRequests(page);
+  });
+});
+
 test("initial home requests stay local and within 300 kB", async ({ page }) => {
   await checkInitialRequests(page);
 });
