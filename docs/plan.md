@@ -103,7 +103,9 @@ Goal: every animal has a name, and the tank looks after itself all evening.
 | tank-13 ✅ | Gating tests, and non-gating ones that only leave a record | — |
 | tank-14 ✅ | No rude names on the big screen (first ticket by the local model) | tank-03 |
 | tank-15 🤖 | Split `scene.ts` into smaller files; nothing on the screen changes | back-01, back-03 |
-| tank-16 🤖 | Settings in the middle of the screen, in two columns; the X always in view | member-04, member-15 |
+| tank-16 ✅ | Settings in the middle of the screen, in two columns; the X always in view | member-04, member-15 |
+| tank-17 ✅ | Two-column settings: space beside the line, tests | tank-16 |
+| tank-18 ✅ | Two-column settings on a phone: nothing overlaps | tank-17 |
 
 **Tank Keeper demo:** name a turtle, watch it swim with its name, and find a fresh tank an hour later.
 
@@ -127,9 +129,10 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 | member-13 ✅ | Privacy page, and a first page that says what this is (Google asks for both) | — |
 | member-14 ✅ | The privacy page answers Google's questions: what we get, use, store and share | member-13 |
 | member-15 ✅ | Nobody can claim an aquarium from before; built on top of member-04, goes live with it | member-04 |
-| member-16 🤖 | A protected aquarium never loses a drawing | member-15 |
+| member-16 ✅ | A protected aquarium never loses a drawing | member-15 |
+| member-17 ✅ | A full protected aquarium: 500 is a soft limit | member-16 |
 
-**Build order (2026-12-28):** Codex: member-16, member-09, member-06, member-07, finish-12. Local model at the same time: tank-16, tank-17.
+**Build order (2026-12-28), Codex, one at a time:** member-09, member-06, member-07, finish-12.
 
 **Membership demo:** a guest's sixth fish makes the first one leave; after signing in, ten fit, and the same aquarium opens on another screen.
 
