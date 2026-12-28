@@ -156,7 +156,7 @@ Goal: small comforts for the family. The tickets don't depend on each other, exc
 | finish-06 ✅ | Open an aquarium by its link | finish-01 |
 | finish-07 ✅🧑 | Full screen with one tap (works on the Samsung projector?) | — |
 | ~~finish-08~~ | Choose a background: replaced by Backdrops, back-01 | — |
-| finish-09 🤖🧑 | A real home page: what it is, how to start | member-13 |
+| finish-09 ✅ | A real home page: what it is, how to start | member-13 |
 | finish-10 🤖 | Home page: a carousel of themes; the steps below change with the theme. Turned by hand, never by itself; each theme has its own link (ticket to be written with the second theme) | finish-09, a second theme |
 
 Left out of the old outline: the admin panel (the settings menu does that) and the art direction pass (needs the user's eyes on the projector).
