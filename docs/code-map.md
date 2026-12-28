@@ -43,7 +43,7 @@ Privacy page in `privacy/index.html` and home privacy link tested in `e2e/privac
 `api/*.ts` only connect a route to its handler; the work is in `server/`.
 | To change… | Open |
 |---|---|
-| Storing and listing drawings, the limit of 100 | `server/drawingsHandler.ts`, `server/supabaseStore.ts`; checking the PNG: `server/png.ts` |
+| Storing and listing drawings, limits of 100 and 500 | `server/drawingsHandler.ts`, `server/supabaseStore.ts`; deletion policy: `server/membershipStore.ts`; cloud tests: `e2e/cloud/cloud.spec.ts`; checking the PNG: `server/png.ts` |
 | Tanks, accounts, plans | `server/tankHandler.ts`, `server/meHandler.ts`, `server/plans.ts`, `server/membershipStore.ts`; tables: `supabase/membership-1-tables.sql` |
 | Claim tests and assigning an older aquarium | `server/claim.test.ts`, `supabase/set-owner.sql` |
 | The "look now" message | `server/supabaseNotifier.ts` |

@@ -380,3 +380,56 @@ test(
   );
   expect(unexpectedColorErrors).toEqual([]);
 });
+
+test("a protected aquarium keeps the first drawing and displays drawing 101", async ({
+  page,
+  request,
+}) => {
+  const seed = await request.post("/__test/protected?count=100");
+  const { sessionId, first } = await seed.json();
+  await page.goto(`/color/?s=${sessionId}&test=1`);
+  await expect(page.getByTestId("canvas")).toBeVisible();
+  await paintInsideFish(page);
+  const sent = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().includes("/api/drawings"),
+  );
+  await page.getByTestId("send").click();
+  await expect(page.getByTestId("sent")).toBeVisible();
+  const { id } = await (await sent).json();
+  const stored = await request.get(`/__test/protected?s=${sessionId}`);
+  const ids = await stored.json();
+  expect(ids).toHaveLength(101);
+  expect(ids[0]).toBe(first);
+  expect(ids[100]).toBe(id);
+
+  await page.goto(`/display/?s=${sessionId}&test=1`);
+  await expect
+    .poll(() => page.evaluate(() => window.__lc?.display?.ids()), {
+      timeout: 15_000,
+    })
+    .toContain(id);
+});
+
+test("a full protected aquarium explains that the paint is still here", async ({
+  context,
+  request,
+}) => {
+  const seed = await request.post("/__test/protected?count=500");
+  const { sessionId } = await seed.json();
+  const color = await context.newPage();
+  await color.goto(`/color/?s=${sessionId}&test=1`);
+  await expect(color.getByTestId("canvas")).toBeVisible();
+  await paintInsideFish(color);
+  const before = await samplePaint(color, 520, 460);
+  expect(before[3]).toBe(255);
+  await color.getByTestId("send").click();
+  const message = color.getByTestId("send-error");
+  await expect(message).toBeVisible();
+  await expect(message).toHaveText(
+    "This aquarium is full. Your picture is still here.",
+  );
+  expect(await samplePaint(color, 520, 460)).toEqual(before);
+  await expect(color.getByTestId("send")).toBeEnabled();
+});

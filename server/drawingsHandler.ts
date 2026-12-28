@@ -1,3 +1,4 @@
+import { removalPolicy } from "./membershipStore.js";
 import { cleanName } from "../src/shared/animalName.js";
 import { isValidSessionId } from "../src/shared/session.js";
 import { THEME_NAME_PATTERN, type Drawing } from "../src/shared/types.js";
@@ -8,12 +9,14 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_PNG_SIDE = 2048;
 const MAX_TEMPLATE_ID_LENGTH = 40;
 const MAX_DRAWINGS_PER_TANK = 100;
+const PROTECTED_LIMIT = 500;
 const MAX_LIST_DRAWINGS = 60;
 const NOTIFIER_TIMEOUT_MS = 3000;
 const ALLOWED_METHODS = "GET, POST";
 
 export interface DrawingsHandlerDeps {
   store: DrawingStore;
+  readProtection?: (id: string, signal: AbortSignal) => Promise<unknown>;
   notifier: Notifier;
 }
 
@@ -160,6 +163,7 @@ async function safeNotify(
 export function createDrawingsHandler({
   store,
   notifier,
+  readProtection,
 }: DrawingsHandlerDeps): (request: Request) => Promise<Response> {
   return async (request: Request): Promise<Response> => {
     const method = request.method;
@@ -228,19 +232,29 @@ export function createDrawingsHandler({
       try {
         const currentCount = await store.count(sessionId);
         if (currentCount >= MAX_DRAWINGS_PER_TANK) {
-          const existingDrawings = await store.list(
-            sessionId,
-            Math.max(MAX_DRAWINGS_PER_TANK, currentCount),
-          );
-          const alreadyStored = existingDrawings.find((d) => d.id === id);
-          if (alreadyStored !== undefined) {
-            return jsonResponse(200, toDrawing(alreadyStored));
-          }
+          const existing = store.find
+            ? await store.find(sessionId, id)
+            : (await store.list(sessionId, currentCount)).find(
+                (d) => d.id === id,
+              );
+          if (existing) return jsonResponse(200, toDrawing(existing));
 
-          try {
-            await store.removeOldest(sessionId, MAX_DRAWINGS_PER_TANK - 1);
-          } catch {
-            return errorResponse(409, "tank_full");
+          const decision = readProtection
+            ? await removalPolicy((signal) =>
+                readProtection(sessionId, signal),
+              )
+            : "unknown";
+          if (decision === "allow") {
+            try {
+              await store.removeOldest(sessionId, MAX_DRAWINGS_PER_TANK - 1);
+            } catch {
+              return errorResponse(409, "tank_full");
+            }
+          } else if (decision === "keep") {
+            if (currentCount >= PROTECTED_LIMIT)
+              return errorResponse(409, "tank_full");
+          } else {
+            return errorResponse(503, "storage_error");
           }
         }
 

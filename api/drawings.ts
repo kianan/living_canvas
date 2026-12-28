@@ -21,8 +21,7 @@ function notConfiguredResponse(): Response {
 }
 
 function getOrCreateHandler():
-  | ((request: Request) => Promise<Response>)
-  | null {
+  ((request: Request) => Promise<Response>) | null {
   if (cachedHandler !== null) {
     return cachedHandler;
   }
@@ -55,7 +54,20 @@ function getOrCreateHandler():
     fetch: globalThis.fetch,
   });
 
-  cachedHandler = createDrawingsHandler({ store, notifier });
+  cachedHandler = createDrawingsHandler({
+    store,
+    notifier,
+    async readProtection(id, signal) {
+      const { data, error } = await supabase
+        .from("lc_tanks")
+        .select("protected")
+        .eq("id", id)
+        .abortSignal(signal)
+        .retry(false);
+      if (error !== null) throw error;
+      return data;
+    },
+  });
   return cachedHandler;
 }
 
