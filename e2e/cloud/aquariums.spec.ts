@@ -1,0 +1,148 @@
+import { randomUUID } from "node:crypto";
+import type { Page } from "@playwright/test";
+import { patient } from "../patience";
+import { expect, test } from "../fixtures";
+
+function session(id: string) {
+  return {
+    access_token: "pretend-access-" + id,
+    refresh_token: "pretend-refresh",
+    expires_in: 3600,
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    token_type: "bearer",
+    user: { id, user_metadata: { full_name: "River Meadow" } },
+  };
+}
+
+async function signIn(page: Page, id: string) {
+  await page.route("**/auth/v1/authorize?*", (route) => {
+    const back = new URL(route.request().url()).searchParams.get("redirect_to");
+    return route.fulfill({
+      status: 302,
+      headers: { location: back + "?code=pretend" },
+    });
+  });
+  await page.route("**/auth/v1/token?grant_type=pkce", (route) =>
+    route.fulfill({ json: session(id) }),
+  );
+  await page.keyboard.press("s");
+  await page.getByRole("button", { name: "Sign in with Google" }).click();
+  await expect(page.getByText("River · Member")).toBeVisible();
+}
+
+async function list(page: Page) {
+  await page.getByRole("button", { name: "My aquariums" }).click();
+  return page.getByRole("group", { name: "My aquariums" }).getByRole("button");
+}
+
+async function send(page: Page, link: string) {
+  const id = randomUUID();
+  const response = await page.request.post(
+    "/api/drawings" + new URL(link).search + "&id=" + id + "&t=fish-basic",
+    {
+      headers: { "Content-Type": "image/png" },
+      data: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    },
+  );
+  expect(response.status()).toBe(201);
+  return id;
+}
+
+test("claimed aquariums reopen with their own animals and QR, and Protect blocks switching", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(patient(45000));
+  const account = randomUUID();
+  await page.goto("/display/");
+  const qr = page.getByTestId("qr");
+  const link = page.getByTestId("qr-link");
+  await expect(qr).toHaveAttribute("src", /^data:image/);
+  const original = (await link.getAttribute("href"))!;
+  const image = (await qr.getAttribute("src"))!;
+  const fish = await send(page, original);
+  await signIn(page, account);
+  await expect(page.getByText("Saved to your account")).toBeVisible();
+  const rows = await list(page);
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("1 drawing · open now");
+  await page.goto("/display/?test=1");
+  await expect(qr).toHaveAttribute("src", image);
+  await page.keyboard.press("s");
+  await expect(page.getByText("Saved to your account")).toBeVisible();
+  await page.keyboard.press("n");
+  await expect(link).not.toHaveAttribute("href", original);
+  const second = (await link.getAttribute("href"))!;
+  await expect(page.getByText("Saved to your account")).toBeVisible();
+  await list(page);
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("0 drawings · open now");
+  const protect = page.getByTestId("protect");
+  await protect.click();
+  await expect(
+    page.getByText("Turn off Protect this aquarium first."),
+  ).toBeVisible();
+  await expect(rows.last()).toBeDisabled();
+  await expect(link).toHaveAttribute("href", second);
+  await protect.click();
+  await protect.click();
+  await rows.last().click();
+  await expect(qr).toHaveAttribute("src", image);
+  await expect
+    .poll(() => page.evaluate(() => window.__lc?.display?.ids()))
+    .toEqual([fish]);
+
+  const other = await browser.newPage();
+  try {
+    await other.addInitScript(
+      (data) => localStorage.setItem("lc.auth", JSON.stringify(data)),
+      session(account),
+    );
+    await other.goto(new URL("/display/?test=1", original).href);
+    await expect(other.getByTestId("qr")).toHaveAttribute("src", /^data:image/);
+    await other.keyboard.press("s");
+    await (await list(other)).filter({ hasText: "1 drawing" }).click();
+    await expect(other.getByTestId("qr")).toHaveAttribute("src", image);
+    await expect
+      .poll(() => other.evaluate(() => window.__lc?.display?.ids()))
+      .toEqual([fish]);
+    const added = await send(page, (await link.getAttribute("href"))!);
+    await expect
+      .poll(() => page.evaluate(() => window.__lc?.display?.ids()), {
+        timeout: patient(20000),
+      })
+      .toContain(added);
+    const elsewhere = await page.request.get(
+      "/api/drawings" + new URL(second).search,
+    );
+    expect((await elsewhere.json()).drawings).toEqual([]);
+  } finally {
+    await other.close();
+  }
+});
+
+test("another account with just the link cannot save the aquarium", async ({
+  page,
+}) => {
+  const s = randomUUID();
+  const result = await page.request.post("/api/tank", {
+    headers: { Authorization: "Bearer pretend-access-" + randomUUID() },
+    data: { s, key: randomUUID() },
+  });
+  expect(await result.json()).toEqual({ ok: true });
+  await page.goto("/display/?s=" + s);
+  await expect(page.getByTestId("qr")).toHaveAttribute("src", /^data:image/);
+  await signIn(page, randomUUID());
+  await expect(
+    page.getByText("This aquarium isn't in your account"),
+  ).toBeVisible();
+  await expect(page.getByTestId("qr-link")).toHaveAttribute(
+    "href",
+    new RegExp(s + "$"),
+  );
+  await list(page);
+  await expect(page.getByText("No saved aquariums yet.")).toBeVisible();
+});

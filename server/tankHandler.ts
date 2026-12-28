@@ -4,7 +4,10 @@ import {
   registration,
   tankId,
   tankPlan,
+  visit,
+  visitResult,
 } from "../src/shared/tank.js";
+import { bearerToken } from "./meHandler.js";
 import type { MembershipStore } from "./membershipStore.js";
 import { unlimited } from "./plans.js";
 
@@ -28,12 +31,27 @@ export function createTankHandler(store: MembershipStore | null) {
     }
     if (request.method !== "POST")
       return json({ error: "method_not_allowed" }, 405);
-    const parsed = registration.safeParse(
+    const signed = request.headers.has("Authorization");
+    const parsed = (signed ? visit : registration).safeParse(
       await request.json().catch(() => null),
     );
     if (!parsed.success) return json({ error: "invalid_request" }, 400);
     const { s, key } = parsed.data;
-    const hash = createHash("sha256").update(key).digest("hex");
+    const hash = key ? createHash("sha256").update(key).digest("hex") : null;
+    if (signed) {
+      try {
+        if (!store) throw new Error();
+        const token = bearerToken(request);
+        const user = token && (await store.verify(token));
+        if (!user) return json({ error: "unauthorized" }, 401);
+        return json(
+          visitResult.parse({ ok: await store.claim(s, hash, user) }),
+        );
+      } catch {
+        return json({ error: "unavailable" }, 503);
+      }
+    }
+    if (!hash) return json({ error: "invalid_request" }, 400);
     if (await store?.register(s, hash).catch(() => false)) {
       return json(registered.parse({ ok: true }));
     }

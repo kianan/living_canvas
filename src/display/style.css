@@ -652,3 +652,16 @@ body.cursor-hidden * {
   outline: 3px solid white;
   outline-offset: 1px;
 }
+
+.aquarium-list[hidden] {
+  display: none;
+}
+
+.aquarium-list button:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.aquarium-list button[aria-current] {
+  border-color: #7dd3fc;
+}

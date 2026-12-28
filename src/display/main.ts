@@ -338,6 +338,7 @@ const unsubscribeShowQrSettings = showQrSettingsStore.onChange((next) => {
 });
 
 const unsubscribeProtectSettings = protectSettingsStore.onChange((next) => {
+  accountControls?.protect();
   if (!next.protect) {
     hideProtectedMessage();
   }
@@ -347,18 +348,29 @@ const showSignIn = cloud && signInShown(storage);
 const account = cloud ? document.createElement("section") : undefined;
 if (account) account.hidden = !showSignIn;
 let accountLoaded = false;
-let resetAccount: (() => void) | undefined;
+let accountControls:
+  ReturnType<typeof import("./account").mountAccount> | undefined;
 function loadAccount() {
   if (!account || accountLoaded) return;
   accountLoaded = true;
   void import("./account")
     .then(({ mountAccount }) => {
-      resetAccount = mountAccount(
+      accountControls = mountAccount(
         account,
         callback,
         showSignIn,
         startNewTank,
         () => protectSettingsStore.get().protect,
+        storage,
+        () => app.dataset.sessionId!,
+        (id) => {
+          if (protectSettingsStore.get().protect) return;
+          settingsMenu.close();
+          if (id === app.dataset.sessionId) return;
+          setSessionId(storage, id);
+          void applySession(id);
+          void accountControls?.change(false);
+        },
       );
     })
     .catch(() => {
@@ -370,7 +382,7 @@ function loadAccount() {
 const settingsMenu = createDisplaySettingsMenu({
   account,
   onOpen: showSignIn || callback ? loadAccount : undefined,
-  onClose: () => resetAccount?.(),
+  onClose: () => accountControls?.reset(),
   container: document.body,
   settings: settingsStore,
   showQrSettings: showQrSettingsStore,
@@ -415,14 +427,15 @@ async function applySession(
 
 function createTank(): string {
   const id = newSession(storage);
-  if (import.meta.env.VITE_TRANSPORT === "cloud")
-    void registerTank(storage, id, true);
+  if (cloud && !accountControls) void registerTank(storage, id, true);
   return id;
 }
 
 export function startNewTank(): Promise<void> {
   const nextSessionId = createTank();
-  return applySession(nextSessionId, { newTank: true });
+  const applied = applySession(nextSessionId, { newTank: true });
+  void accountControls?.change(true);
+  return applied;
 }
 
 if (isTestMode()) {

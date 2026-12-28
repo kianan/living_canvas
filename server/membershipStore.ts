@@ -1,8 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { TankPlan } from "../src/shared/tank.js";
 import { inputs, planOfTank, unlimited, type PlanInputs } from "./plans.js";
+import { ensureMember, verifyUser } from "./meHandler.js";
+
+const hour = 3600000;
 
 export interface MembershipStore {
+  verify(token: string): Promise<string | null>;
+  claim(id: string, hash: string | null, user: string): Promise<boolean>;
   plan(id: string): Promise<TankPlan>;
   register(id: string, keyHash: string): Promise<boolean>;
 }
@@ -33,6 +38,47 @@ export function createSupabaseMembershipStore(
   client: SupabaseClient,
 ): MembershipStore {
   return {
+    verify: (token) => verifyUser(client, token),
+    async claim(id, hash, user) {
+      if (hash) {
+        await ensureMember(client, user);
+        // Insert new tanks with their owner. Never replace an existing key.
+        await client
+          .from("lc_tanks")
+          .upsert(
+            { id, key_hash: hash, owner: user },
+            { onConflict: "id", ignoreDuplicates: true },
+          )
+          .throwOnError();
+        // Postgres rechecks both predicates after waiting for a concurrent writer.
+        await client
+          .from("lc_tanks")
+          .update({ owner: user })
+          .eq("id", id)
+          .is("owner", null)
+          .eq("key_hash", hash)
+          .throwOnError();
+      }
+      const { data } = await client
+        .from("lc_tanks")
+        .select("last_used_at")
+        .eq("id", id)
+        .eq("owner", user)
+        .maybeSingle()
+        .throwOnError();
+      if (!data) return false;
+      const now = Date.now();
+      if (Date.parse(data.last_used_at) <= now - hour) {
+        await client
+          .from("lc_tanks")
+          .update({ last_used_at: new Date(now).toISOString() })
+          .eq("id", id)
+          .eq("owner", user)
+          .lte("last_used_at", new Date(now - hour).toISOString())
+          .throwOnError();
+      }
+      return true;
+    },
     plan(id) {
       return bounded(async (signal) => {
         const { data, error } = await client
@@ -63,9 +109,30 @@ export function createMemoryMembershipStore() {
     string,
     NonNullable<PlanInputs["tank"]> & { key_hash: string | null }
   >();
+  const dates = new Map<string, { createdAt: string; lastUsedAt: string }>();
   const members = new Map<string, NonNullable<PlanInputs["member"]>>();
   return {
     tanks,
+    dates,
+    async verify(token: string) {
+      if (token === "pretend-access") return "pretend-member";
+      return /^pretend-access-[a-f0-9-]{36}$/.test(token)
+        ? token.slice(15)
+        : null;
+    },
+    async claim(id: string, hash: string | null, user: string) {
+      if (!members.has(user)) members.set(user, { plan: "member" });
+      if (hash && !tanks.has(id)) await this.register(id, hash);
+      const tank = tanks.get(id);
+      if (!tank) return false;
+      if (tank.owner === null && hash && hash === tank.key_hash)
+        tank.owner = user;
+      if (tank.owner !== user) return false;
+      const date = dates.get(id);
+      if (date && Date.parse(date.lastUsedAt) <= Date.now() - hour)
+        date.lastUsedAt = new Date().toISOString();
+      return true;
+    },
     members,
     limitsOn: false,
     plans: [
@@ -85,6 +152,8 @@ export function createMemoryMembershipStore() {
     },
     async register(id: string, keyHash: string) {
       if (!tanks.has(id)) {
+        const now = new Date().toISOString();
+        dates.set(id, { createdAt: now, lastUsedAt: now });
         tanks.set(id, {
           owner: null,
           protected: false,

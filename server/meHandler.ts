@@ -15,13 +15,17 @@ function json(body: unknown, status: number) {
   });
 }
 
+export function bearerToken(request: Request) {
+  return /^Bearer ([^\s,]+)$/i.exec(
+    request.headers.get("Authorization") ?? "",
+  )?.[1];
+}
+
 export function createMeHandler(store: AccountStore | null) {
   return async (request: Request): Promise<Response> => {
     if (request.method !== "GET")
       return json({ error: "method_not_allowed" }, 405);
-    const token = /^Bearer ([^\s,]+)$/i.exec(
-      request.headers.get("Authorization") ?? "",
-    )?.[1];
+    const token = bearerToken(request);
     const unauthorized = () => json({ error: "unauthorized" }, 401);
     if (!token) return unauthorized();
     try {
@@ -48,23 +52,29 @@ const ownedRows = z.array(
   }),
 );
 
+export async function verifyUser(client: SupabaseClient, token: string) {
+  const { data, error } = await client.auth.getUser(token);
+  if (error && (!error.status || error.status >= 500)) throw error;
+  return error ? null : data.user.id;
+}
+
+export async function ensureMember(client: SupabaseClient, userId: string) {
+  // The primary key arbitrates concurrent first visits. Never overwrite a plan.
+  await client
+    .from("lc_members")
+    .upsert(
+      { user_id: userId },
+      { onConflict: "user_id", ignoreDuplicates: true },
+    )
+    .throwOnError();
+}
+
 export function supabaseAccounts(client: SupabaseClient): AccountStore {
   const drawings = createSupabaseStore(client.storage);
   return {
-    async verify(token) {
-      const { data, error } = await client.auth.getUser(token);
-      if (error && (!error.status || error.status >= 500)) throw error;
-      return error ? null : data.user.id;
-    },
+    verify: (token) => verifyUser(client, token),
     async member(userId) {
-      // The primary key arbitrates concurrent first visits. Never overwrite a plan.
-      await client
-        .from("lc_members")
-        .upsert(
-          { user_id: userId },
-          { onConflict: "user_id", ignoreDuplicates: true },
-        )
-        .throwOnError();
+      await ensureMember(client, userId);
       const { data } = await client
         .from("lc_members")
         .select("plan,lc_plans(can_choose,max_animals)")
