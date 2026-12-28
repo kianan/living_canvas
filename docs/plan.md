@@ -128,6 +128,8 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 | member-14 ✅ | The privacy page answers Google's questions: what we get, use, store and share | member-13 |
 | member-15 ✅ | Nobody can claim an aquarium from before; built on top of member-04, goes live with it | member-04 |
 
+**Build order (2026-12-28):** tank-16, member-09, member-06, member-07; one at a time, each on top of the one before.
+
 **Membership demo:** a guest's sixth fish makes the first one leave; after signing in, ten fit, and the same aquarium opens on another screen.
 
 ## Backdrops
@@ -160,6 +162,8 @@ Goal: small comforts for the family. The tickets don't depend on each other, exc
 | ~~finish-08~~ | Choose a background: replaced by Backdrops, back-01 | — |
 | finish-09 ✅ | A real home page: what it is, how to start | member-13 |
 | finish-10 🤖 | Home page: a carousel of themes; the steps below change with the theme. Turned by hand, never by itself; each theme has its own link (ticket to be written with the second theme) | finish-09, a second theme |
+| finish-12 🤖🧑 | Home page: buy me a coffee (Ko-fi), above the footer | finish-09 |
+| finish-13 🤖🧑 | Home page: what signing in gives, and how to ask for Premium | member-10 |
 
 Left out of the old outline: the admin panel (the settings menu does that) and the art direction pass (needs the user's eyes on the projector).
 
