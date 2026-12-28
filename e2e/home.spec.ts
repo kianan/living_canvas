@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
 test("start links lead to the instructions and the aquarium", async ({
@@ -119,6 +120,17 @@ test.describe("static home page", () => {
 });
 
 test("initial home requests stay local and within 300 kB", async ({ page }) => {
+  await checkInitialRequests(page);
+});
+
+test("initial load stays within 300 kB when the places are visible on a portrait screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1080, height: 1920 });
+  await checkInitialRequests(page);
+});
+
+async function checkInitialRequests(page: Page) {
   const requests: string[] = [];
   const sizes: Promise<number>[] = [];
   page.on("request", (request) => requests.push(request.url()));
@@ -133,4 +145,4 @@ test("initial home requests stay local and within 300 kB", async ({ page }) => {
   expect(
     (await Promise.all(sizes)).reduce((sum, size) => sum + size, 0),
   ).toBeLessThanOrEqual(300_000);
-});
+}
