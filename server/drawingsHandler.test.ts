@@ -890,6 +890,19 @@ describe("protected drawing storage", () => {
     },
   );
 
+  it("accepts only one of two concurrent sends at 499 protected drawings", async () => {
+    const tank = populatedTank(499, async () => [{ protected: true }]);
+    const responses = await Promise.all([tank.send(), tank.send()]);
+    expect(tank.removeOldest).not.toHaveBeenCalled();
+    expect(tank.remove).not.toHaveBeenCalled();
+    expect.soft(await tank.store.count(tank.sessionId)).toBe(500);
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      201, 409,
+    ]);
+    const full = responses.find((response) => response.status === 409);
+    expect(await full?.json()).toEqual({ error: "tank_full" });
+  });
+
   it("SupabaseStore counts 250 and lists the newest 60 despite unrelated files", async () => {
     const { store, sessionId, ids, get } = populatedTank(250, async () => []);
     expect(await store.count(sessionId)).toBe(250);
