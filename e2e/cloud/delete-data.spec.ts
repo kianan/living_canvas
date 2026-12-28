@@ -121,4 +121,19 @@ test("Protect blocks deletion and only DELETE clears the account and starts a gu
   const kept = await page.request.get("/__test/protected?s=" + sessionId);
   expect(await kept.json()).toHaveLength(100);
   await picture("Guest");
+
+  const oldList = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      response.request().method() === "GET" &&
+      url.pathname === "/api/drawings" &&
+      url.searchParams.get("s") === s
+    );
+  });
+  await page.goto("/display/?test=1&s=" + s);
+  await expect(link).toHaveAttribute("href", new RegExp(s + "$"));
+  expect(await (await oldList).json()).toEqual({ drawings: [] });
+  await expect
+    .poll(() => page.evaluate(() => window.__lc?.display?.count()))
+    .toBe(0);
 });
