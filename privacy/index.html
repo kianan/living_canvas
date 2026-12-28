@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Living Canvas" />
+    <meta name="theme-color" content="#dbeafe" />
+    <link rel="icon" type="image/png" href="/icons/icon-180.png" />
+    <link rel="apple-touch-icon" href="/icons/icon-180.png" />
+    <title>Privacy — Living Canvas</title>
+    <style>
+      body {
+        max-width: 38rem;
+        margin: auto;
+        padding: 1rem;
+        font:
+          1.125rem/1.55 system-ui,
+          sans-serif;
+        overflow-wrap: anywhere;
+      }
+      h1,
+      h2 {
+        line-height: 1.2;
+      }
+      h2 {
+        margin: 1.5em 0 0.5em;
+        font-size: 1.25em;
+      }
+      p {
+        margin: 0.5em 0;
+      }
+      footer {
+        margin-top: 2rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Privacy</h1>
+      <p>
+        Living Canvas is a small family project. Children don’t need an account.
+      </p>
+      <p>
+        Contact:
+        <a id="contact" href="mailto:contact@example.com">contact@example.com</a>
+      </p>
+
+      <h2>Who can see a drawing?</h2>
+      <p>
+        We save drawings you send and any name you type on them so we can show
+        them on the big screen. Everyone with the aquarium’s link or QR code can
+        see them. Try a nickname instead of a real name.
+      </p>
+
+      <h2>Google sign-in for grown-ups</h2>
+      <p>
+        When a grown-up signs in, we store the email address, name and profile
+        picture address Google sends us. We also keep track of which aquariums
+        belong to that grown-up.
+      </p>
+      <p>
+        We use Google data only to keep a grown-up’s aquariums together. We
+        never sell it or use it for advertising.
+      </p>
+
+      <h2>Where we keep things</h2>
+      <p>Supabase stores drawings and accounts. Vercel hosts the website.</p>
+      <p>
+        On this device, your browser remembers your aquarium, settings and
+        unfinished pictures.
+      </p>
+
+      <h2>How long we keep things</h2>
+      <p>
+        Drawings and accounts stay until they’re deleted. There’s no automatic
+        daily deletion. Each aquarium keeps its newest 100 drawings. We delete
+        older drawings to make room for new ones.
+      </p>
+      <p>
+        To have drawings or an account removed, write to our
+        <a href="#contact">contact address</a>.
+      </p>
+
+      <h2>Counting visits</h2>
+      <p>
+        We use Vercel Web Analytics to count visits without cookies and without
+        sharing your aquarium’s link with the counter.
+      </p>
+    </main>
+    <footer>
+      <p>Last changed: <time datetime="2026-12-28">28 December 2026</time></p>
+      <a href="/">Back to Living Canvas</a>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
