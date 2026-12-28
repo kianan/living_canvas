@@ -156,3 +156,33 @@ test("a downgrade hides a cached draft and a later upgrade restores its paint", 
   await angel.click();
   await expect(page.getByTestId("send")).toBeEnabled();
 });
+
+test("a type refused at send time explains the change and keeps the paint", async ({
+  context,
+  request,
+}) => {
+  const s = randomUUID();
+  const data = { s, key: randomUUID() };
+  expect((await request.post("/api/tank", { data })).ok()).toBe(true);
+  const color = await context.newPage();
+  await color.goto("/color/?s=" + s + "&test=1");
+  await color.getByTestId("change-fish").click();
+  await color.locator('[data-template-id="fish-angel"]').click();
+  await color.getByTestId("canvas").click();
+  const paint = () =>
+    color.evaluate(() => window.__lc!.canvas!.exportPaintPreviewDataUrl());
+  const before = await paint();
+  expect(before).toBeTruthy();
+
+  expect((await request.post(`/__test/limits?s=${s}&max=5`)).ok()).toBe(true);
+  const response = color.waitForResponse("**/api/drawings?*");
+  await color.getByTestId("send").click();
+  expect((await response).status()).toBe(403);
+  const message = color.getByTestId("send-error");
+  await expect(message).toBeVisible();
+  await expect(message).toHaveText(
+    "This animal can't swim here. Pick another one.",
+  );
+  expect(await paint()).toEqual(before);
+  await expect(color.getByTestId("change-fish")).toBeEnabled();
+});
