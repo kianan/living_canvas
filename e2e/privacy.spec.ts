@@ -59,7 +59,7 @@ test.describe("without JavaScript", () => {
       "We use Google data only to sign the grown-up in, show their name or email in the big screen’s settings menu and find the aquariums they own.",
       "We never use it for advertising, building profiles or training AI.",
       "We send Google data over an encrypted connection and keep it in our database at Supabase until the grown-up asks us to delete it.",
-      "The browser on the big screen keeps the grown-up signed in until they choose “Sign out”.",
+      "The browser on the big screen keeps the grown-up signed in until they choose “Sign out” or their session is no longer valid.",
       "We don’t share Google data with anyone.",
       "We never sell it.",
       "Supabase (database and sign-in) and Vercel (website) process it for us only to run Living Canvas.",
