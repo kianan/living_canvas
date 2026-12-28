@@ -3,6 +3,7 @@
   "framework": "vite",
   "regions": ["sin1"],
   "functions": {
+    "api/drawings.ts": { "includeFiles": "public/themes/aquarium/theme.json" },
     "api/tank.ts": { "includeFiles": "public/themes/aquarium/theme.json" }
   }
 }

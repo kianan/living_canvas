@@ -52,3 +52,13 @@ export function planOfTank({
     types: count >= unlockOrder.length ? null : unlockOrder.slice(0, count),
   };
 }
+
+// Keep the legacy list size distinct from an active premium plan at 40.
+export function planSnapshot(input: PlanInputs) {
+  const plan = planOfTank(input);
+  if (plan === unlimited) return null;
+  const member = input.plans.find((row) => row.id === "member");
+  const signInMax =
+    input.tank?.owner === null && member ? clamp(member.max_animals, 40) : null;
+  return { plan, signInMax };
+}

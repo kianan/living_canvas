@@ -113,6 +113,8 @@ test.describe("static home page", () => {
     await expect(page.getByRole("link")).toHaveText([
       "Open the aquarium",
       "How to start",
+      "Support me on Ko-fi",
+      "Write to me",
       "Privacy",
     ]);
     expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
@@ -121,6 +123,44 @@ test.describe("static home page", () => {
 
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  test("support follows For grown-ups and precedes the footer", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const support = page.locator("section#support");
+    await expect(
+      page.locator("section:has(> h2:text-is('For grown-ups')) + #support"),
+    ).toBeVisible();
+    await expect(
+      page.locator("main:has(> #support:last-child) + footer"),
+    ).toBeVisible();
+    await expect(support.getByRole("heading")).toHaveText(
+      "Like it? Buy me a coffee.",
+    );
+    await expect(support.locator("p")).toHaveText([
+      "Living Canvas is free and made by one parent. If your kids love it, you can help keep it running.",
+      "Using Living Canvas at your school, café or venue? Write to me and let’s work something out.",
+    ]);
+    const link = support.getByRole("link", { name: "Support me on Ko-fi" });
+    await expect(link).toHaveAttribute("href", "https://ko-fi.com/kianan");
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(
+      support.getByRole("link", { name: "Write to me" }),
+    ).toHaveAttribute(
+      "href",
+      "mailto:kianan@gmail.com?subject=Living%20Canvas%20at%20our%20place",
+    );
+    for (const width of [390, 820, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(link).toBeVisible();
+      expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+    }
+  });
+
   test("initial phone requests stay on the same origin and avoid /api/", async ({
     page,
   }) => {
@@ -129,6 +169,13 @@ test.describe("without JavaScript", () => {
     await checkLocalRequests(page);
   });
 });
+
+for (const path of ["/color/", "/display/", "/privacy/"]) {
+  test(`${path} has no Ko-fi link`, async ({ page }) => {
+    await page.goto(path);
+    await expect(page.locator('a[href*="ko-fi.com" i]')).toHaveCount(0);
+  });
+}
 
 test("initial home requests stay local and within 300 kB", async ({ page }) => {
   await checkInitialRequests(page);

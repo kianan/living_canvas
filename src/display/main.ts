@@ -1,3 +1,4 @@
+import { tankPlan } from "../shared/tank";
 import { readBackdrop, saveBackdrop } from "./backdrop";
 import type { Backdrop } from "../shared/types";
 import "./style.css";
@@ -183,11 +184,14 @@ async function initTheme(target: HTMLElement): Promise<void> {
       stayDurationMs: getAnimalsStayDurationMs(
         staySettingsStore.get().animalsStay,
       ),
+      onCountChange: renderAnimalCount,
       onAnimalReleased: (ids) => {
         tankSync.recordReleased(ids);
       },
     });
     if (activeScene) {
+      activeScene.setPlanMax(planMax);
+      renderAnimalCount();
       registerTestHooks({ display: activeScene.getTestHook() });
       tankSync.attachTarget(activeScene);
     } else {
@@ -369,8 +373,8 @@ function loadAccount() {
           if (id === app.dataset.sessionId) return;
           setSessionId(storage, id);
           void applySession(id);
-          void accountControls?.change(false);
         },
+        refreshPlan,
       );
     })
     .catch(() => {
@@ -379,7 +383,67 @@ function loadAccount() {
     });
 }
 
+const animalCount = cloud ? document.createElement("div") : undefined;
+let planMax: number | null = null;
+let signInMax = 0;
+let planRequest = 0;
+
+function renderAnimalCount() {
+  if (!animalCount) return;
+  animalCount.hidden = !activeScene || planMax === null;
+  animalCount.replaceChildren();
+  if (!activeScene || planMax === null) return;
+  const limit = activeScene.animalLimit;
+  animalCount.append(
+    `${activeScene.count()} of ${limit} animals. The oldest makes room.`,
+  );
+  if (showSignIn && signInMax > limit)
+    animalCount.append(
+      document.createElement("br"),
+      `Sign in for ${signInMax}`,
+    );
+}
+
+async function refreshPlan() {
+  const id = app.dataset.sessionId;
+  if (!cloud || !id || pageDisposed) return;
+  const version = ++planRequest;
+  let max = null;
+  let offer = 0;
+  try {
+    const response = await fetch("/api/tank?s=" + encodeURIComponent(id), {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.ok) {
+      const plan = tankPlan.parse(await response.json());
+      if (
+        plan.maxAnimals < 40 ||
+        plan.types !== null ||
+        response.headers.get("X-Animal-Limit") === "active"
+      ) {
+        max = plan.maxAnimals;
+        const parsed = tankPlan.shape.maxAnimals.safeParse(
+          Number(response.headers.get("X-Sign-In-Max")),
+        );
+        if (parsed.success) offer = parsed.data;
+      }
+    }
+  } catch {
+    // No valid answer means the original theme limit.
+  }
+  if (pageDisposed || version !== planRequest) return;
+  planMax = max;
+  signInMax = offer;
+  activeScene?.setPlanMax(max);
+  renderAnimalCount();
+}
+
+const planTimer = cloud
+  ? window.setInterval(refreshPlan, 10 * 60_000)
+  : undefined;
+
 const settingsMenu = createDisplaySettingsMenu({
+  animalCount,
   account,
   onOpen: showSignIn || callback ? loadAccount : undefined,
   onClose: () => accountControls?.reset(),
@@ -405,6 +469,15 @@ async function applySession(
   joinUrlEl.href = joinUrl;
   qrLink.href = joinUrl;
 
+  planRequest++;
+  planMax = null;
+  activeScene?.setPlanMax(null);
+  renderAnimalCount();
+  if (cloud) {
+    const fresh = options?.newTank ?? false;
+    if (accountControls) void accountControls.change(fresh);
+    else void registerTank(storage, sessionId, fresh).then(refreshPlan);
+  }
   tankSync.connect(sessionId, options);
 
   for (const listener of sessionChangeListeners) {
@@ -425,17 +498,8 @@ async function applySession(
   }
 }
 
-function createTank(): string {
-  const id = newSession(storage);
-  if (cloud && !accountControls) void registerTank(storage, id, true);
-  return id;
-}
-
 export function startNewTank(): Promise<void> {
-  const nextSessionId = createTank();
-  const applied = applySession(nextSessionId, { newTank: true });
-  void accountControls?.change(true);
-  return applied;
+  return applySession(newSession(storage), { newTank: true });
 }
 
 if (isTestMode()) {
@@ -456,7 +520,7 @@ function stripSessionParamFromAddress(): void {
   window.history.replaceState(null, "", url);
 }
 
-function resolveInitialSessionId(): string {
+function resolveInitialSessionId(): string | null {
   const hasSessionParam = new URLSearchParams(window.location.search).has("s");
   // The server's folders use small letters; a link may have been typed in capitals.
   const linkId =
@@ -474,7 +538,7 @@ function resolveInitialSessionId(): string {
     isProtected: protectSettingsStore.get().protect,
   });
   if (decision.sessionId === null) {
-    return createTank();
+    return null;
   }
   if (decision.sessionId !== storedId) {
     setSessionId(storage, decision.sessionId);
@@ -485,12 +549,13 @@ function resolveInitialSessionId(): string {
       LINK_PROTECTED_MESSAGE_DURATION_MS,
     );
   }
-  if (import.meta.env.VITE_TRANSPORT === "cloud")
-    void registerTank(storage, decision.sessionId, false);
   return decision.sessionId;
 }
 
-void applySession(resolveInitialSessionId());
+const initialId = resolveInitialSessionId();
+void applySession(initialId ?? newSession(storage), {
+  newTank: initialId === null,
+});
 if (callback) settingsMenu.open();
 else if (cloud) {
   try {
@@ -538,6 +603,7 @@ const handlePageHide = (): void => {
     return;
   }
   pageDisposed = true;
+  window.clearInterval(planTimer);
   window.removeEventListener("keydown", handleKeyDown);
   window.removeEventListener("pagehide", handlePageHide);
   unsubscribeSettings();

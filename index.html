@@ -279,6 +279,18 @@
         gap: 4px;
         align-content: start;
       }
+      #support {
+        display: grid;
+        justify-items: start;
+        gap: 16px;
+        padding-bottom: clamp(48px, 8vw, 84px);
+      }
+      #support p {
+        color: var(--soft);
+      }
+      #support p:last-child {
+        font-size: 1rem;
+      }
       footer {
         border-top: 1px solid #cfdfe3;
         padding: 22px 0 36px;
@@ -704,6 +716,28 @@
             <p>Living Canvas is a small family project.</p>
           </li>
         </ul>
+      </section>
+      <section class="wrap" id="support">
+        <h2>Like it? Buy me a coffee.</h2>
+        <p>
+          Living Canvas is free and made by one parent. If your kids love it,
+          you can help keep it running.
+        </p>
+        <a
+          class="btn other"
+          href="https://ko-fi.com/kianan"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Support me on Ko-fi</a
+        >
+        <p>
+          Using Living Canvas at your school, café or venue?
+          <a
+            href="mailto:kianan@gmail.com?subject=Living%20Canvas%20at%20our%20place"
+            >Write to me</a
+          >
+          and let’s work something out.
+        </p>
       </section>
     </main>
     <footer>

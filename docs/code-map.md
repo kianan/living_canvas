@@ -14,6 +14,7 @@ Privacy page in `privacy/index.html` and home privacy link tested in `e2e/privac
 | Painting: brush, fill, eraser, undo, export of the PNG | `src/color/canvas/ColoringCanvas.ts`; its math: `src/color/canvas/regions.ts` (fill), `src/color/canvas/history.ts` (undo), `src/color/canvas/pointerPolicy.ts` (pencil, palm) |
 | Colors, brush sizes, tool buttons, icons | `src/color/toolbar.ts`, `src/color/icons.ts` |
 | Choosing an animal, "Surprise me" | `src/color/fishChooser.ts`, `src/color/surprise.ts` |
+| Types and cached tank plans | `src/color/availableTypes.ts`, `src/color/availableTypes.test.ts`, `e2e/cloud/color-types.spec.ts` |
 | Unfinished pictures kept on the iPad | `src/color/drafts.ts` |
 | Name on the drawing | `src/color/nameTag.ts`, `src/color/nameSuggestions.ts`; the rules: `src/shared/animalName.ts`, `src/shared/blockedNames.ts` |
 | Sending, and the message after it | `src/color/sendFlow.ts`, `src/color/sentMessage.ts` |
@@ -59,3 +60,5 @@ Privacy page in `privacy/index.html` and home privacy link tested in `e2e/privac
 | `window.__lc` for browser tests | `src/shared/testHooks.ts` |
 
 A new animal: `public/themes/aquarium/templates/` (SVG and JSON) and its id in `public/themes/aquarium/theme.json`.
+
+Account deletion and preview: `server/deleteAccount.ts`, `server/deleteAccount.test.ts`, `server/meHandler.ts`, `src/shared/me.ts`, `src/display/deleteData.ts`, `e2e/cloud/delete-data.spec.ts` and `e2e/delete-privacy.spec.ts`.

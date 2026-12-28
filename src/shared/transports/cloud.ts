@@ -422,7 +422,10 @@ export class CloudTransport implements DrawingTransport {
           return;
         }
         const ordered = sortOldestFirst(drawings);
-        for (const drawing of ordered) {
+        // A larger plan can expose older history before the known window.
+        // Leave that prefix for the next full list, not a live entrance.
+        const firstKnown = ordered.findIndex((d) => state.seenIds.has(d.id));
+        for (const drawing of ordered.slice(Math.max(0, firstKnown))) {
           if (!state.active) {
             break;
           }

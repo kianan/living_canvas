@@ -195,3 +195,21 @@ describe("aquarium theme files", () => {
     expect(svg).toContain('viewBox="0 0 1024 1024"');
   });
 });
+
+it("loads the known artwork when unlockOrder includes an unknown type", async () => {
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      ...VALID_MANIFEST,
+      templates: ["fish-basic", "crab"],
+      unlockOrder: ["fish-basic", "unknown", "crab"],
+    }),
+  );
+  try {
+    expect((await loadTheme("aquarium")).unlockOrder).toEqual([
+      "fish-basic",
+      "crab",
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

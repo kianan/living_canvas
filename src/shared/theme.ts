@@ -70,6 +70,20 @@ export async function loadTheme(name: string): Promise<ThemeManifest> {
     );
   }
 
+  // A stale unlock list must not prevent the artwork from loading.
+  if (
+    data &&
+    typeof data === "object" &&
+    "unlockOrder" in data &&
+    Array.isArray(data.unlockOrder) &&
+    "templates" in data &&
+    Array.isArray(data.templates)
+  ) {
+    const known = new Set<unknown>(data.templates);
+    const order = data.unlockOrder.filter((id: unknown) => known.delete(id));
+    if (known.delete("fish-basic")) order.unshift("fish-basic");
+    data.unlockOrder = [...order, ...known];
+  }
   const parsed = themeManifestSchema.safeParse(data);
   if (!parsed.success) {
     const details = formatValidationIssues(parsed.error.issues);

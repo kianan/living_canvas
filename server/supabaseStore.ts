@@ -374,7 +374,11 @@ export class SupabaseStore implements DrawingStore {
     return count;
   }
 
-  async removeOldest(sessionId: string, keep: number): Promise<number> {
+  async removeOldest(
+    sessionId: string,
+    keep: number,
+    beforeBatch?: (total: number) => Promise<void>,
+  ): Promise<number> {
     const folder = sessionId.toLowerCase();
     const safeKeep = Number.isFinite(keep) ? Math.max(0, Math.floor(keep)) : 0;
     const bucket = this.storage.from(TANKS_BUCKET);
@@ -427,6 +431,7 @@ export class SupabaseStore implements DrawingStore {
     const toDelete = validPaths.slice(safeKeep);
     for (let i = 0; i < toDelete.length; i += DELETE_BATCH_SIZE) {
       const batch = toDelete.slice(i, i + DELETE_BATCH_SIZE);
+      if (beforeBatch) await beforeBatch(validPaths.length);
       const { error } = await bucket.remove(batch);
       if (error !== null) {
         throw toThrownError(error, "Storage remove failed");

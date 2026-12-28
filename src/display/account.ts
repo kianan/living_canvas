@@ -1,6 +1,7 @@
 import { AuthClient, type Session } from "@supabase/supabase-js";
 import { me } from "../shared/me";
 import type { SessionStorage } from "../shared/session";
+import { deletionControls } from "./deleteData";
 import { registerTank } from "./registerTank";
 import { rememberSignInTank } from "./showSignIn";
 
@@ -38,6 +39,7 @@ export function mountAccount(
   storage: SessionStorage,
   current: () => string,
   openTank: (id: string) => void,
+  refreshPlan: () => void,
 ) {
   section.className = "settings-field settings-account";
   const title = document.createElement("h3");
@@ -57,7 +59,26 @@ export function mountAccount(
   list.className = "settings-field aquarium-list";
   list.setAttribute("role", "group");
   list.setAttribute("aria-label", "My aquariums");
-  section.replaceChildren(title, details, action, message, toggle, list);
+  const deletion = deletionControls(
+    section,
+    () => active?.access_token,
+    isProtected,
+    reset,
+    () => {
+      guest();
+      void newTank();
+      void auth?.signOut({ scope: "local" });
+    },
+  );
+  section.replaceChildren(
+    title,
+    details,
+    action,
+    deletion.links,
+    message,
+    toggle,
+    list,
+  );
 
   let active: Session | null = null;
   let revision = 0;
@@ -69,6 +90,7 @@ export function mountAccount(
     list.replaceChildren();
   }
   function protect() {
+    deletion.protect();
     const locked = isProtected();
     const hint = list.querySelector("span");
     if (hint) hint.hidden = !locked;
@@ -133,13 +155,18 @@ export function mountAccount(
   async function change(fresh: boolean) {
     const session = active;
     const id = current();
-    if (!session) return registerTank(storage, id, fresh);
+    if (!session || deletion.pending()) {
+      await registerTank(storage, id, fresh);
+      refreshPlan();
+      return;
+    }
     reset();
     const version = ++revision;
     toggle.disabled = true;
     message.hidden = true;
     const owned = await registerTank(storage, id, fresh, session.access_token);
     if (version !== revision) return;
+    refreshPlan();
     toggle.hidden = false;
     toggle.disabled = false;
     message.hidden = false;
@@ -154,11 +181,13 @@ export function mountAccount(
   let auth: ReturnType<typeof createAuth> | undefined;
   let confirming = false;
   function reset() {
+    deletion.close();
     collapse();
     if (confirming) action.textContent = "Sign out";
     confirming = false;
   }
   function guest(error = "") {
+    deletion.signedIn(false);
     active = null;
     revision++;
     toggle.hidden = true;
@@ -191,6 +220,7 @@ export function mountAccount(
 
   function signedIn(session: Session, plan?: string) {
     section.hidden = false;
+    deletion.signedIn(true);
     const metadata = session.user.user_metadata;
     const name: unknown =
       metadata?.given_name || metadata?.full_name || metadata?.name;
@@ -213,6 +243,7 @@ export function mountAccount(
         return;
       }
       action.disabled = true;
+      deletion.signedIn(false);
       active = null;
       revision++;
       collapse();
@@ -228,7 +259,10 @@ export function mountAccount(
       auth = createAuth();
       auth.onAuthStateChange((event, next) => {
         if (event === "TOKEN_REFRESHED" && active) active = next;
-        if (event === "SIGNED_OUT") guest();
+        if (event === "SIGNED_OUT") {
+          guest();
+          refreshPlan();
+        }
       });
       if (callback && !callback.code) return guest(failure);
       const result = callback?.code

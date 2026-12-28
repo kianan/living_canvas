@@ -6,6 +6,7 @@ import {
   RELEASE_SPACING_MS,
   resolveArrivalTimeMs,
   stepRelease,
+  stepPlanOverflow,
   unregisterReleaseAnimal,
 } from "./release";
 
@@ -388,5 +389,37 @@ describe("release rules", () => {
       stayDurationMs: FIVE_MINUTES_MS,
     });
     expect(step.releaseId).toBe("tie-2");
+  });
+});
+
+describe("plan capacity", () => {
+  const initial = {
+    ...createReleaseState(),
+    animals: [
+      { id: "third", arrivedAtMs: 12, order: 3 },
+      { id: "second", arrivedAtMs: 10, order: 2 },
+      { id: "first", arrivedAtMs: 10, order: 1 },
+      { id: "last", arrivedAtMs: 14, order: 4 },
+    ],
+  };
+
+  it("reduces one at a time, oldest first, with two seconds between exits", () => {
+    const first = stepPlanOverflow(initial, 100, 40, 2);
+    expect(first.releaseId).toBe("first");
+    expect(stepPlanOverflow(first.state, 2099, 40, 2).releaseId).toBeNull();
+    const second = stepPlanOverflow(first.state, 2100, 40, 2);
+    expect(second.releaseId).toBe("second");
+    expect(second.state.animals.map((a) => a.id)).toEqual(["third", "last"]);
+    expect(stepPlanOverflow(second.state, 4100, 40, 2).releaseId).toBeNull();
+  });
+
+  it("uses the smaller theme cap and stops on an increase, unchanged fit or missing answer", () => {
+    const first = stepPlanOverflow(initial, 100, 2, 10);
+    expect(first.releaseId).toBe("first");
+    for (const limit of [3, 7, null]) {
+      const next = stepPlanOverflow(first.state, 2500, 40, limit);
+      expect(next.releaseId).toBeNull();
+      expect(next.state).toBe(first.state);
+    }
   });
 });

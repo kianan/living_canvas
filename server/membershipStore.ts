@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { TankPlan } from "../src/shared/tank.js";
-import { inputs, planOfTank, unlimited, type PlanInputs } from "./plans.js";
+import { inputs, planSnapshot, type PlanInputs } from "./plans.js";
 import { ensureMember, verifyUser } from "./meHandler.js";
 import { createMemoryStore } from "./memoryStore.js";
 import { createSupabaseStore } from "./supabaseStore.js";
@@ -23,7 +22,8 @@ const hour = 3600000;
 export interface MembershipStore {
   verify(token: string): Promise<string | null>;
   claim(id: string, hash: string | null, user: string): Promise<boolean>;
-  plan(id: string): Promise<TankPlan>;
+  // null means unlimited, undefined means the lookup failed.
+  plan(id: string): Promise<ReturnType<typeof planSnapshot> | undefined>;
   register(id: string, keyHash: string): Promise<boolean>;
 }
 
@@ -128,8 +128,8 @@ export function createSupabaseMembershipStore(
           .rpc("lc_plan_inputs", { tank_id: id })
           .abortSignal(signal)
           .retry(false);
-        return error ? unlimited : planOfTank(inputs.parse(data));
-      }, unlimited);
+        return error ? undefined : planSnapshot(inputs.parse(data));
+      }, undefined);
     },
     register(id, keyHash) {
       return bounded(async (signal) => {
@@ -187,12 +187,19 @@ export function createMemoryMembershipStore(
       { id: "member", max_animals: 10, max_types: 15, can_choose: false },
       { id: "premium", max_animals: 40, max_types: 25, can_choose: true },
     ],
+    testLimits: new Map<string, number>(),
     async plan(id: string) {
       const tank = tanks.get(id) ?? null;
       const member = tank?.owner ? (members.get(tank.owner) ?? null) : null;
-      return planOfTank({
-        limitsOn: this.limitsOn,
-        plans: this.plans,
+      // Per-tank overrides keep concurrent fake-server tests isolated.
+      const max = this.testLimits.get(id);
+      return planSnapshot({
+        limitsOn: this.limitsOn || max !== undefined,
+        plans: this.plans.map((row) =>
+          row.id === "guest" && max !== undefined
+            ? { ...row, max_animals: max }
+            : row,
+        ),
         tank,
         member,
       });

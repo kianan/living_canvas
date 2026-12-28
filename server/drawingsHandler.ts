@@ -1,4 +1,4 @@
-import { removalPolicy } from "./membershipStore.js";
+import { removalPolicy, type MembershipStore } from "./membershipStore.js";
 import { cleanName } from "../src/shared/animalName.js";
 import { isValidSessionId } from "../src/shared/session.js";
 import { THEME_NAME_PATTERN, type Drawing } from "../src/shared/types.js";
@@ -16,6 +16,7 @@ const ALLOWED_METHODS = "GET, POST";
 
 export interface DrawingsHandlerDeps {
   store: DrawingStore;
+  readPlan?: MembershipStore["plan"];
   readProtection?: (id: string, signal: AbortSignal) => Promise<unknown>;
   notifier: Notifier;
 }
@@ -164,6 +165,7 @@ export function createDrawingsHandler({
   store,
   notifier,
   readProtection,
+  readPlan,
 }: DrawingsHandlerDeps): (request: Request) => Promise<Response> {
   return async (request: Request): Promise<Response> => {
     const method = request.method;
@@ -176,12 +178,14 @@ export function createDrawingsHandler({
       }
 
       try {
-        const stored = await store.list(sessionId, MAX_LIST_DRAWINGS);
-        const bounded =
-          stored.length <= MAX_LIST_DRAWINGS
-            ? stored
-            : stored.slice(stored.length - MAX_LIST_DRAWINGS);
-        return jsonResponse(200, { drawings: bounded.map(toDrawing) });
+        const snapshot = await readPlan?.(sessionId.toLowerCase()).catch(
+          () => null,
+        );
+        const limit = snapshot?.plan.maxAnimals ?? MAX_LIST_DRAWINGS;
+        const stored = await store.list(sessionId, limit);
+        return jsonResponse(200, {
+          drawings: stored.slice(-limit).map(toDrawing),
+        });
       } catch {
         return errorResponse(502, "storage_error");
       }
@@ -231,7 +235,12 @@ export function createDrawingsHandler({
 
       try {
         const currentCount = await store.count(sessionId);
-        if (currentCount >= MAX_DRAWINGS_PER_TANK) {
+        const snapshot = await readPlan?.(sessionId.toLowerCase()).catch(
+          () => null,
+        );
+        const types = snapshot?.plan.types;
+        const refused = types != null && !types.includes(templateId);
+        if (refused || currentCount >= MAX_DRAWINGS_PER_TANK) {
           const existing = store.find
             ? await store.find(sessionId, id)
             : (await store.list(sessionId, currentCount)).find(
@@ -239,10 +248,10 @@ export function createDrawingsHandler({
               );
           if (existing) return jsonResponse(200, toDrawing(existing));
 
+          if (refused) return errorResponse(403, "type_not_available");
+
           const decision = readProtection
-            ? await removalPolicy((signal) =>
-                readProtection(sessionId, signal),
-              )
+            ? await removalPolicy((signal) => readProtection(sessionId, signal))
             : "unknown";
           if (decision === "allow") {
             try {

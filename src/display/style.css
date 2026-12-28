@@ -716,3 +716,33 @@ body.cursor-hidden * {
     max-height: none;
   }
 }
+
+.account-links:not([hidden]),
+.account-confirm {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.settings-account a,
+.account-links button {
+  color: #bae6fd;
+  text-decoration: underline;
+}
+
+.account-links button {
+  background: none;
+  border: none;
+  padding: 4px 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.account-confirm button {
+  flex: 1;
+}
+
+.account-confirm button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

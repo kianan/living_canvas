@@ -1,9 +1,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { me } from "../src/shared/me.js";
+import {
+  deleteAccount,
+  preview,
+  supabaseDeletion,
+  type DeletionStore,
+} from "./deleteAccount.js";
+import { deleted, me } from "../src/shared/me.js";
 import { createSupabaseStore } from "./supabaseStore.js";
 
 interface AccountStore {
+  deletion: DeletionStore;
   verify(token: string): Promise<string | null>;
   member(userId: string): Promise<unknown>;
 }
@@ -23,7 +30,7 @@ export function bearerToken(request: Request) {
 
 export function createMeHandler(store: AccountStore | null) {
   return async (request: Request): Promise<Response> => {
-    if (request.method !== "GET")
+    if (request.method !== "GET" && request.method !== "DELETE")
       return json({ error: "method_not_allowed" }, 405);
     const token = bearerToken(request);
     const unauthorized = () => json({ error: "unauthorized" }, 401);
@@ -32,6 +39,14 @@ export function createMeHandler(store: AccountStore | null) {
       if (!store) return json({ error: "unavailable" }, 503);
       const id = await store.verify(token);
       if (!id) return unauthorized();
+      if (request.method === "DELETE") {
+        const version = request.headers.get("If-Match");
+        if (!version || !(await deleteAccount(store.deletion, id, version)))
+          return json({ error: "preview_required" }, 412);
+        return json(deleted.parse({ deleted: true }), 200);
+      }
+      if (new URL(request.url).searchParams.has("deletion"))
+        return json((await preview(store.deletion, id)).summary, 200);
       return json(me.parse(await store.member(id)), 200);
     } catch {
       return json({ error: "unavailable" }, 503);
@@ -72,6 +87,7 @@ export async function ensureMember(client: SupabaseClient, userId: string) {
 export function supabaseAccounts(client: SupabaseClient): AccountStore {
   const drawings = createSupabaseStore(client.storage);
   return {
+    deletion: supabaseDeletion(client, drawings),
     verify: (token) => verifyUser(client, token),
     async member(userId) {
       await ensureMember(client, userId);

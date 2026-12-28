@@ -19,3 +19,4 @@ function makeHandler() {
 }
 
 export const GET = makeHandler();
+export const DELETE = GET;

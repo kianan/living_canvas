@@ -1,3 +1,4 @@
+import { createMemoryMembershipStore } from "./membershipStore.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { newId } from "../src/shared/id.js";
 import type { Drawing } from "../src/shared/types.js";
@@ -966,4 +967,102 @@ describe("protected drawing storage", () => {
     const { drawings } = (await response.json()) as { drawings: Drawing[] };
     expect(drawings.map((d) => d.id)).toEqual(ids.slice(-60));
   });
+});
+
+describe("plan list limits never remove stored drawings", () => {
+  it.each([
+    ["guest", 5],
+    ["member", 10],
+    ["premium", 7],
+    ["protected", 60],
+    ["off", 60],
+    ["error", 60],
+  ] as const)(
+    "%s lists the newest drawings oldest first",
+    async (mode, limit) => {
+      const store = createMemoryStore();
+      const membership = createMemoryMembershipStore(store);
+      const sessionId = newId();
+      await membership.register(sessionId, "hash");
+      membership.limitsOn = mode !== "off";
+      const tank = membership.tanks.get(sessionId)!;
+      tank.protected = mode === "protected";
+      if (mode === "member" || mode === "premium") {
+        tank.owner = newId();
+        tank.animals = 7;
+        membership.members.set(tank.owner, { plan: mode });
+      }
+      const ids = Array.from({ length: 12 }, () => newId());
+      for (const id of ids)
+        await store.save({
+          id,
+          sessionId,
+          templateId: "fish-basic",
+          png: makePng(1, 1),
+        });
+      const remove = vi.spyOn(store, "removeOldest");
+      const list = vi.spyOn(store, "list");
+      const handle = createDrawingsHandler({
+        store,
+        notifier: { drawingAdded: vi.fn() },
+        readPlan: async (id) => {
+          if (mode === "error") throw new Error();
+          return membership.plan(id);
+        },
+      });
+      const response = await handle(new Request(BASE_URL + "?s=" + sessionId));
+      expect(list).toHaveBeenCalledWith(sessionId, limit);
+      expect(
+        (await response.json()).drawings.map((d: Drawing) => d.id),
+      ).toEqual(ids.slice(-limit));
+      expect(remove).not.toHaveBeenCalled();
+      expect(await store.count(sessionId)).toBe(12);
+    },
+  );
+});
+
+describe("POST drawing types", () => {
+  it.each(["allowed", "refused", "repeat", "off", "protected", "down"])(
+    "handles a %s submission without disturbing stored drawings",
+    async (mode) => {
+      const sessionId = newId();
+      const id = newId();
+      const templateId = mode === "allowed" ? "dolphin" : "tuna";
+      const membership = createMemoryMembershipStore();
+      await membership.register(sessionId, "hash");
+      membership.limitsOn = mode !== "off";
+      membership.tanks.get(sessionId)!.protected = mode === "protected";
+      const store = createMemoryStore();
+      const { notifier, calls } = createSpyNotifier();
+      const handle = createDrawingsHandler({
+        store,
+        notifier,
+        readPlan: async (s) => {
+          if (mode === "down") throw new Error("unavailable");
+          return membership.plan(s);
+        },
+      });
+      if (mode === "repeat" || mode === "refused") {
+        await store.save({
+          sessionId,
+          id: mode === "repeat" ? id : newId(),
+          templateId,
+          png: makePng(1, 1),
+        });
+      }
+      const response = await handle(
+        makePostRequest({ sessionId, id, templateId }),
+      );
+      expect(response.status).toBe(
+        mode === "refused" ? 403 : mode === "repeat" ? 200 : 201,
+      );
+      if (mode === "refused")
+        expect(await response.json()).toEqual({ error: "type_not_available" });
+      expect(calls.length).toBe(response.status === 201 ? 1 : 0);
+      const list = await handle(new Request(BASE_URL + "?s=" + sessionId));
+      expect((await list.json()).drawings).toEqual([
+        expect.objectContaining({ templateId }),
+      ]);
+    },
+  );
 });
