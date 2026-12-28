@@ -131,9 +131,9 @@ Goal: the same animals, eight places to live: blue lagoon (as today), coral reef
 
 | Ticket | Title | Depends |
 |---|---|---|
-| back-01 🤖 | Choose a backdrop: the button, the key `B`, and painted pictures | finish-07 |
-| back-02 🧑🤖 | Paint the seven pictures; the user picks (**painted, picked and saved**; the `theme.json` entries and the unit test follow after back-01) | — |
-| back-03 🤖 | A little life in the pictures: snow, stars, warm lights | back-01, back-02 |
+| back-01 ✅ | Choose a backdrop: the button, the key `B`, and painted pictures | finish-07 |
+| back-02 ✅ | Paint the seven pictures; the user picks | — |
+| back-03 ✅ | A little life in the pictures: snow, stars, warm lights | back-01, back-02 |
 | back-04 🧑 | Which one do the children like? | back-03 |
 
 **Backdrops demo:** press `B` with a full aquarium: from the lagoon to the candy sea to the moon, and nobody stops swimming.
