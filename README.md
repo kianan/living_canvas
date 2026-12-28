@@ -41,7 +41,7 @@ Available check commands:
 
 To deploy the cloud version (Vercel + Supabase), follow the account and environment variable setup in [docs/tickets/P2-00.md](docs/tickets/P2-00.md).
 
-To show Google sign-in again, set `SHOW_SIGN_IN` to `true` in `src/display/showSignIn.ts`.
+To hide Google sign-in again, set `SHOW_SIGN_IN` to `false` in `src/display/showSignIn.ts`.
 
 Once deployed, verify the live site with:
 

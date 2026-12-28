@@ -2,12 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() =>
-    localStorage.setItem("lc.test.showSignIn", "1"),
-  );
-});
-
 async function pretendGoogle(page: Page, cancel = false) {
   let challenge = "";
   await page.route("**/auth/v1/authorize?*", async (route) => {
