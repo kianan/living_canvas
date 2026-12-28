@@ -146,3 +146,29 @@ test("another account with just the link cannot save the aquarium", async ({
   await list(page);
   await expect(page.getByText("No saved aquariums yet.")).toBeVisible();
 });
+
+test("sign-in saves the aquarium visible in this tab when another tab started a new one", async ({
+  page,
+}) => {
+  await page.goto("/display/");
+  const link = page.getByTestId("qr-link");
+  await expect(link).toHaveAttribute("href", /\?s=.+/);
+  const original = (await link.getAttribute("href"))!;
+  const other = await page.context().newPage();
+  try {
+    await other.goto("/display/");
+    const otherLink = other.getByTestId("qr-link");
+    await expect(otherLink).toHaveAttribute("href", original);
+    await other.keyboard.press("n");
+    await expect(otherLink).not.toHaveAttribute("href", original);
+  } finally {
+    await other.close();
+  }
+  await expect(link).toHaveAttribute("href", original);
+  await signIn(page, randomUUID());
+  await expect(page.getByText("Saved to your account")).toBeVisible();
+  await expect(link).toHaveAttribute("href", original);
+  const rows = await list(page);
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("open now");
+});
