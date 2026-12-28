@@ -127,8 +127,9 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 | member-13 ✅ | Privacy page, and a first page that says what this is (Google asks for both) | — |
 | member-14 ✅ | The privacy page answers Google's questions: what we get, use, store and share | member-13 |
 | member-15 ✅ | Nobody can claim an aquarium from before; built on top of member-04, goes live with it | member-04 |
+| member-16 🤖 | A protected aquarium never loses a drawing | member-15 |
 
-**Build order (2026-12-28):** tank-16, member-09, member-06, member-07; one at a time, each on top of the one before.
+**Build order (2026-12-28):** Codex: member-16, member-09, member-06, member-07, finish-12. Local model at the same time: tank-16, tank-17.
 
 **Membership demo:** a guest's sixth fish makes the first one leave; after signing in, ten fit, and the same aquarium opens on another screen.
 

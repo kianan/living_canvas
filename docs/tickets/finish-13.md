@@ -32,7 +32,7 @@ Only `index.html`, `privacy/index.html` (one sentence) and their e2e tests.
 5. The other tests of the home page and the privacy page pass; only the sentences named here may change in them.
 
 ## User before the merge
-Look at pictures (phone and laptop), and say that the e-mail address may stand on the home page.
+Look at pictures (phone and laptop). The e-mail address may stand on the home page (user, 2026-12-28).
 
 ## How the user switches Premium on
 Supabase → Authentication → Users: find the address, copy its id. Table Editor → `lc_members` → the row with that id → `plan` → `premium`.
