@@ -186,3 +186,62 @@ test("a type refused at send time explains the change and keeps the paint", asyn
   expect(await paint()).toEqual(before);
   await expect(color.getByTestId("change-fish")).toBeEnabled();
 });
+
+test("a protected tuna keeps its paint and all 25 choices when the plan times out", async ({
+  page,
+  request,
+}) => {
+  const { sessionId } = await (await request.post("/__test/protected")).json();
+  const now = new Date("2026-01-01T12:00:00Z");
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 60000));
+  await page.goto("/color/?s=" + sessionId + "&test=1");
+  const change = page.getByTestId("change-fish");
+  const tuna = page.locator('[data-template-id="tuna"]');
+  await change.click();
+  await tuna.click();
+  await page.getByTestId("canvas").click();
+  await expect(page.getByTestId("send")).toBeEnabled();
+  const paint = () =>
+    page.evaluate(() => window.__lc!.canvas!.exportPaintPreviewDataUrl());
+  const before = await paint();
+  expect(before).toBeTruthy();
+  await page.clock.fastForward(1000);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (id: string) =>
+          new Promise<boolean>((resolve, reject) => {
+            const open = indexedDB.open("living-canvas-drafts");
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+              const db = open.result;
+              const draft = db
+                .transaction("drafts")
+                .objectStore("drafts")
+                .get(id + ":tuna");
+              draft.onerror = () => reject(draft.error);
+              draft.onsuccess = () =>
+                resolve(draft.result?.png?.byteLength > 0);
+              db.close();
+            };
+          }),
+        sessionId,
+      ),
+    )
+    .toBe(true);
+
+  await page.route("**/api/tank?*", () => {
+    /* deliberately unanswered */
+  });
+  const pending = page.waitForRequest("**/api/tank?*");
+  await page.reload();
+  await pending;
+  await page.clock.fastForward(3000);
+  await expect(change).toBeEnabled();
+  await expect(page.getByTestId("species-title")).toHaveText("Tuna");
+  expect(await paint()).toEqual(before);
+  await change.click();
+  await expect(page.locator(".fish-card")).toHaveCount(25);
+  await expect(tuna).toHaveAttribute("aria-pressed", "true");
+});

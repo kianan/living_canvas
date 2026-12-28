@@ -14,7 +14,12 @@ export function availableTypes(
 const key = (id: string) => "lc.colorPlan." + id.toLowerCase();
 
 export function startupTypes(theme: ThemeManifest, id: string) {
-  if (import.meta.env.VITE_TRANSPORT !== "cloud") return theme.templates;
+  return import.meta.env.VITE_TRANSPORT === "cloud"
+    ? cachedTypes(theme, id)
+    : theme.templates;
+}
+
+function cachedTypes(theme: ThemeManifest, id: string) {
   try {
     const cached = tankPlan.parse(
       JSON.parse(localStorage.getItem(key(id)) ?? "null"),
@@ -34,7 +39,7 @@ export async function fetchTypes(theme: ThemeManifest, id: string) {
       cache: "no-store",
     });
     if (!response.ok || response.headers.has("X-Plan-Unavailable"))
-      return availableTypes(theme);
+      return cachedTypes(theme, id);
     const plan = tankPlan.parse(await response.json());
     try {
       localStorage.setItem(key(id), JSON.stringify(plan));
@@ -43,7 +48,7 @@ export async function fetchTypes(theme: ThemeManifest, id: string) {
     }
     return availableTypes(theme, plan.types);
   } catch {
-    return availableTypes(theme);
+    return cachedTypes(theme, id);
   } finally {
     clearTimeout(timer);
   }
