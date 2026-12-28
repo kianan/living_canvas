@@ -1,6 +1,6 @@
 # finish-09 — A real home page   🤖🧑
 
-**Waits for the user's yes to the mock-up, and for member-13 to be merged.**
+**The user approved the mock-up on 2026-12-28. Starts after member-13 is merged.**
 
 **Goal:** somebody who opens canvas.kianan.dev for the first time understands in a few seconds what it is, and how to start. It replaces the plain first page from member-13. Google also looks at this page when it checks the app's name.
 
