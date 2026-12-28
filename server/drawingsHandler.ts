@@ -165,6 +165,30 @@ export function createDrawingsHandler({
   notifier,
   readProtection,
 }: DrawingsHandlerDeps): (request: Request) => Promise<Response> {
+  // In this handler, each send must see the previous save before counting.
+  // Listing and notifying the display can run outside the queue.
+  const pendingWrites = new Map<string, Promise<void>>();
+
+  async function withTankWrite<T>(
+    sessionId: string,
+    write: () => Promise<T>,
+  ): Promise<T> {
+    const key = sessionId.toLowerCase();
+    const previous = pendingWrites.get(key);
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    pendingWrites.set(key, current);
+    try {
+      if (previous) await previous;
+      return await write();
+    } finally {
+      release();
+      if (pendingWrites.get(key) === current) pendingWrites.delete(key);
+    }
+  }
+
   return async (request: Request): Promise<Response> => {
     const method = request.method;
 
@@ -230,39 +254,44 @@ export function createDrawingsHandler({
       }
 
       try {
-        const currentCount = await store.count(sessionId);
-        if (currentCount >= MAX_DRAWINGS_PER_TANK) {
-          const existing = store.find
-            ? await store.find(sessionId, id)
-            : (await store.list(sessionId, currentCount)).find(
-                (d) => d.id === id,
-              );
-          if (existing) return jsonResponse(200, toDrawing(existing));
+        const outcome = await withTankWrite(sessionId, async () => {
+          const currentCount = await store.count(sessionId);
+          if (currentCount >= MAX_DRAWINGS_PER_TANK) {
+            const existing = store.find
+              ? await store.find(sessionId, id)
+              : (await store.list(sessionId, currentCount)).find(
+                  (d) => d.id === id,
+                );
+            if (existing) return jsonResponse(200, toDrawing(existing));
 
-          const decision = readProtection
-            ? await removalPolicy((signal) => readProtection(sessionId, signal))
-            : "unknown";
-          if (decision === "allow") {
-            try {
-              await store.removeOldest(sessionId, MAX_DRAWINGS_PER_TANK - 1);
-            } catch {
-              return errorResponse(409, "tank_full");
+            const decision = readProtection
+              ? await removalPolicy((signal) =>
+                  readProtection(sessionId, signal),
+                )
+              : "unknown";
+            if (decision === "allow") {
+              try {
+                await store.removeOldest(sessionId, MAX_DRAWINGS_PER_TANK - 1);
+              } catch {
+                return errorResponse(409, "tank_full");
+              }
+            } else if (decision === "keep") {
+              if (currentCount >= PROTECTED_LIMIT)
+                return errorResponse(409, "tank_full");
+            } else {
+              return errorResponse(503, "storage_error");
             }
-          } else if (decision === "keep") {
-            if (currentCount >= PROTECTED_LIMIT)
-              return errorResponse(409, "tank_full");
-          } else {
-            return errorResponse(503, "storage_error");
           }
-        }
 
-        const outcome = await store.save({
-          id,
-          sessionId,
-          templateId,
-          png: body.bytes,
-          ...(name !== undefined ? { name } : {}),
+          return store.save({
+            id,
+            sessionId,
+            templateId,
+            png: body.bytes,
+            ...(name !== undefined ? { name } : {}),
+          });
         });
+        if (outcome instanceof Response) return outcome;
 
         const drawings = await store.list(sessionId, MAX_DRAWINGS_PER_TANK);
         const stored = drawings.find((d) => d.id === id);
