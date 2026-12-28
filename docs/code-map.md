@@ -3,7 +3,9 @@
 Which file to open for what. Read this before searching. Next to most files is a test with the same name (`x.test.ts`); browser tests are in `e2e/`.
 A unit test checks that every path here exists. If you add, move or split a file, change this page in the same ticket.
 
-Home and privacy pages: `index.html` and `privacy/index.html`, tested in `e2e/privacy.spec.ts`.
+Home page and aquarium illustration in `index.html`, tested in `src/home.test.ts` and `e2e/home.spec.ts`.
+
+Privacy page in `privacy/index.html` and home privacy link tested in `e2e/privacy.spec.ts`.
 
 ## Coloring page (iPad), `src/color/`
 | To change… | Open |
