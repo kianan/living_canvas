@@ -903,6 +903,34 @@ describe("protected drawing storage", () => {
     expect(await full?.json()).toEqual({ error: "tank_full" });
   });
 
+  it("keeps the protected limit when two API handlers share storage at 499", async () => {
+    const readProtection = async () => [{ protected: true }];
+    const tank = populatedTank(499, readProtection);
+    const otherHandler = createDrawingsHandler({
+      store: tank.store,
+      notifier: createSpyNotifier().notifier,
+      readProtection,
+    });
+    const responses = await Promise.all([
+      tank.send(),
+      otherHandler(
+        makePostRequest({
+          sessionId: tank.sessionId,
+          id: newId(),
+          templateId: "fish-basic",
+        }),
+      ),
+    ]);
+    expect(tank.removeOldest).not.toHaveBeenCalled();
+    expect(tank.remove).not.toHaveBeenCalled();
+    expect.soft(await tank.store.count(tank.sessionId)).toBe(500);
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      201, 409,
+    ]);
+    const full = responses.find((response) => response.status === 409);
+    expect(await full?.json()).toEqual({ error: "tank_full" });
+  });
+
   it("SupabaseStore counts 250 and lists the newest 60 despite unrelated files", async () => {
     const { store, sessionId, ids, get } = populatedTank(250, async () => []);
     expect(await store.count(sessionId)).toBe(250);
