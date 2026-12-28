@@ -891,9 +891,24 @@ describe("protected drawing storage", () => {
   );
 
   it("keeps every accepted drawing when two sends race at 499 protected drawings", async () => {
-    const tank = populatedTank(499, async () => [{ protected: true }]);
+    const readProtection = async () => [{ protected: true }];
+    const tank = populatedTank(499, readProtection);
+    const otherHandler = createDrawingsHandler({
+      store: tank.store,
+      notifier: createSpyNotifier().notifier,
+      readProtection,
+    });
     const ids = [newId(), newId()];
-    const responses = await Promise.all(ids.map((id) => tank.send(id)));
+    const responses = await Promise.all([
+      tank.send(ids[0]),
+      otherHandler(
+        makePostRequest({
+          sessionId: tank.sessionId,
+          id: ids[1],
+          templateId: "fish-basic",
+        }),
+      ),
+    ]);
     const accepted = ids.filter((_, i) => responses[i].status === 201);
     expect(accepted.length).toBeGreaterThanOrEqual(1);
     for (const response of responses) {
@@ -917,19 +932,28 @@ describe("protected drawing storage", () => {
 
   it("answers a second send to the same tank while the first save hangs", async () => {
     const tank = populatedTank(100, async () => [{ protected: true }]);
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const started = new Promise<void>((resolve) => {
-      tank.save.mockImplementationOnce(() => {
+      tank.save.mockImplementationOnce(async (drawing) => {
         resolve();
-        return new Promise<never>(() => {});
+        await blocked;
+        return tank.store.save(drawing);
       });
     });
-    void tank.send();
+    const first = tank.send();
     await started;
 
     const id = newId();
     const response = await tank.send(id);
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({ id });
+    expect(await tank.store.count(tank.sessionId)).toBe(101);
+    release();
+    expect((await first).status).toBe(201);
+    expect(await tank.store.count(tank.sessionId)).toBe(102);
     expect(tank.removeOldest).not.toHaveBeenCalled();
     expect(tank.remove).not.toHaveBeenCalled();
   });
