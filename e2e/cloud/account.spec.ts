@@ -236,28 +236,24 @@ test("four aquariums fit in landscape settings without clipping the open row", a
   await (await open(page)).click();
   const menu = page.getByTestId("settings-menu");
   await expect(menu).toContainText("River · Member");
-  // Keep the signed-in aquarium and add three siblings to the account response.
-  await page.route("**/api/me*", async (route) => {
+  // Keep the signed-in aquarium and add three more with the same response shape.
+  await page.route("**/api/me", async (route) => {
     const response = await route.fetch();
-    const account: { tanks?: { id: string; name: string }[] } =
-      await response.json();
-    const current = account.tanks?.[0];
-    if (current) {
-      account.tanks = [
-        current,
-        ...["Lagoon", "Reef", "Bay"].map((name) => ({
-          ...current,
-          id: randomUUID(),
-          name,
-        })),
-      ];
-    }
-    await route.fulfill({ response, json: account });
+    const account: { tanks: { id: string }[] } = await response.json();
+    const [current] = account.tanks;
+    const siblings = Array.from({ length: 3 }, () => ({
+      ...current,
+      id: randomUUID(),
+    }));
+    await route.fulfill({
+      json: { ...account, tanks: [current, ...siblings] },
+    });
   });
   await page.reload();
   await page.keyboard.press("s");
   await expect(menu).toContainText("River · Member");
-  const rows = menu.locator(".aquarium-list > *");
+  await menu.getByRole("button", { name: "My aquariums" }).click();
+  const rows = menu.locator(".aquarium-list").getByRole("button");
   await expect(rows).toHaveCount(4);
   await expect(menu).toBeInViewport({ ratio: 1 });
   await expect(menu.getByTestId("clear-all-animals")).toBeInViewport({

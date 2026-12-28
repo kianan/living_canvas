@@ -1,10 +1,14 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
-async function openSettings(page: Page, width: number, height: number) {
+async function openDisplay(page: Page, width: number, height: number) {
   await page.setViewportSize({ width, height });
   await page.goto("/display/?test=1");
   await expect(page.getByTestId("qr")).toHaveAttribute("src", /^data:image/);
+}
+
+async function openSettings(page: Page, width: number, height: number) {
+  await openDisplay(page, width, height);
   await page.keyboard.press("s");
   const menu = page.getByTestId("settings-menu");
   await expect(menu).toBeVisible();
@@ -120,8 +124,14 @@ test("Down from close visits the left column before the right", async ({ page })
 });
 
 test("Escape, close and outside click return focus to settings", async ({ page }) => {
-  const menu = await openSettings(page, 1180, 688);
-  const gear = page.getByRole("button", { name: /settings/i });
+  await openDisplay(page, 1180, 688);
+  const menu = page.getByTestId("settings-menu");
+  const gear = page.getByTestId("settings-button");
+  await page.mouse.move(100, 100);
+  await gear.focus();
+  await expect(gear).toBeFocused();
+  await page.keyboard.press("s");
+  await expect(menu).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(gear).toBeFocused();
