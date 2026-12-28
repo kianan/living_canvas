@@ -123,7 +123,7 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 | member-10 🧑 | Switch the limits on, and try it | all |
 | member-11 ✅ | Hide "Sign in with Google" for now | member-03 |
 | member-12 🧑🤖 | Show it again, once Google shows the app's name | member-13, member-11 |
-| member-13 🤖🧑 | Privacy page, and a first page that says what this is (Google asks for both) | — |
+| member-13 ✅ | Privacy page, and a first page that says what this is (Google asks for both) | — |
 | member-14 🤖 | The privacy page answers Google's questions: what we get, use, store and share | member-13 |
 
 **Membership demo:** a guest's sixth fish makes the first one leave; after signing in, ten fit, and the same aquarium opens on another screen.
