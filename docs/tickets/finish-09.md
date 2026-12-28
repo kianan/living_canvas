@@ -14,6 +14,13 @@ Read `docs/code-map.md` first. **The mock-up is `docs/mockups/home.html`**: open
 5. **For grown-ups:** no account for children; only people with the link; signing in is optional; no advertising.
 6. **Bottom:** the link to `/privacy/`.
 
+## Ready for more themes
+The aquarium is the first theme; a jungle or the sky may follow. Later the top of the page becomes a carousel with one picture per theme, and what is below it changes with the theme.
+- Everything about the aquarium (parts 1 to 4, without the name "Living Canvas") sits in **one block**: `<section data-theme="aquarium">`. Its own title, sentence, button, picture, steps and places are in there, and its colors are CSS variables on that block.
+- What is the same for every theme stays outside: the name, "For grown-ups", the bottom. Those texts never say fish, sea or aquarium.
+- A second theme must need only a second block and its pictures. No rule in the CSS and no id assumes that there is only one; ids start with the theme's name, such as `aquarium-start`.
+- **Don't build the carousel now**: no arrows, no dots, no "coming soon". That is finish-10.
+
 ## Rules
 - Every merge goes live by itself. Nothing changes on `/color/`, `/display/`, `/privacy/`, in `api/`, `server/` or the database.
 - No new dependencies, no fonts or files from other sites, no Three.js, no sign-in code, no `/api/` calls. The only script is the visitor counter. The whole page can be read without JavaScript.
@@ -35,4 +42,4 @@ Read `docs/code-map.md` first. **The mock-up is `docs/mockups/home.html`**: open
 Look at it on a phone and on a laptop.
 
 ## Out of scope
-The sign-in button (member-12), photos or a video of real children, languages other than English, a shop or prices.
+The carousel (finish-10), a second theme. The sign-in button (member-12), photos or a video of real children, languages other than English, a shop or prices.
