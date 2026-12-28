@@ -5,8 +5,9 @@
 This is the page part of member-09, brought forward. "Delete my data" stays in member-09.
 Read `docs/code-map.md` first, and `docs/membership.md` for the safety rules.
 
-## Before the build
-The user gives the contact address, and it goes here: **CONTACT: not given yet**. Don't build while this line says so. Never take an address from git, a config file or anywhere else.
+## The contact address
+The user hasn't given it yet. Build with the stand-in `contact@example.com`, written **once** in `privacy/index.html` as `<a id="contact" href="mailto:contact@example.com">contact@example.com</a>`; other sentences link to `#contact`. Tests read the address from the page and don't repeat it.
+Never take an address from git, a config file or anywhere else. **Not merged before the real address is in.**
 
 ## Rules
 - Every merge goes live at canvas.kianan.dev by itself. Existing aquariums, drawings and links keep working.
@@ -16,7 +17,7 @@ The user gives the contact address, and it goes here: **CONTACT: not given yet**
 ## Scope
 **1. New page `/privacy/`** (`privacy/index.html`, added to `vite.config.ts`), title "Privacy — Living Canvas". Plain HTML and CSS that can be read without JavaScript. The visitor counter as on the first page is the only script.
 Plain words, short parts, readable on a phone. It says:
-- **Who:** Living Canvas is a small family project. Contact: the address above, as a `mailto:` link.
+- **Who:** Living Canvas is a small family project. Contact: the address, as a `mailto:` link.
 - **What is stored:** the drawings that are sent; the name typed on a drawing, if there is one (tip: use a nickname); and, for a grown-up who signs in with Google, the e-mail address, name and profile picture address that Google sends, and which aquariums are theirs.
 - **Why:** to show the drawings on the big screen, and to keep a grown-up's aquariums together. The Google data is used for nothing else, never sold, and never used for advertising.
 - **Where:** Supabase (drawings and accounts) and Vercel (the website).
@@ -41,7 +42,7 @@ Plain words, short parts, readable on a phone. It says:
 6. All existing tests pass unchanged, except the list of pages in `homeScreen.test.ts`.
 
 ## User before the merge
-Read the page once. It is a plain description, not legal advice.
+Give the contact address, and read the page once. It is a plain description, not legal advice.
 
 ## Out of scope
 "Delete my data" (member-09), showing the sign-in button (member-12), a cookie banner, terms of use, a new look for the first page.
