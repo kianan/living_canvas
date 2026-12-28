@@ -192,21 +192,19 @@ test("a protected tuna keeps its paint and all 25 choices when the plan times ou
   request,
 }) => {
   const { sessionId } = await (await request.post("/__test/protected")).json();
-  const now = new Date("2026-01-01T12:00:00Z");
-  await page.clock.install({ time: now });
-  await page.clock.pauseAt(new Date(now.getTime() + 60000));
   await page.goto("/color/?s=" + sessionId + "&test=1");
   const change = page.getByTestId("change-fish");
   const tuna = page.locator('[data-template-id="tuna"]');
   await change.click();
   await tuna.click();
+  await expect(page.getByTestId("species-title")).toHaveText("Tuna");
   await page.getByTestId("canvas").click();
   await expect(page.getByTestId("send")).toBeEnabled();
   const paint = () =>
     page.evaluate(() => window.__lc!.canvas!.exportPaintPreviewDataUrl());
   const before = await paint();
   expect(before).toBeTruthy();
-  await page.clock.fastForward(1000);
+  // Let autosave finish on the real clock before controlling the plan timeout.
   await expect
     .poll(() =>
       page.evaluate(
@@ -231,6 +229,9 @@ test("a protected tuna keeps its paint and all 25 choices when the plan times ou
     )
     .toBe(true);
 
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 60000));
   await page.route("**/api/tank?*", () => {
     /* deliberately unanswered */
   });
