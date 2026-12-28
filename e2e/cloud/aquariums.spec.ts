@@ -1,0 +1,251 @@
+import { randomUUID } from "node:crypto";
+import type { Page } from "@playwright/test";
+import { patient } from "../patience";
+import { expect, test } from "../fixtures";
+
+function session(id: string) {
+  return {
+    access_token: "pretend-access-" + id,
+    refresh_token: "pretend-refresh",
+    expires_in: 3600,
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    token_type: "bearer",
+    user: { id, user_metadata: { full_name: "River Meadow" } },
+  };
+}
+
+async function signIn(page: Page, id: string) {
+  await page.route("**/auth/v1/authorize?*", (route) => {
+    const back = new URL(route.request().url()).searchParams.get("redirect_to");
+    return route.fulfill({
+      status: 302,
+      headers: { location: back + "?code=pretend" },
+    });
+  });
+  await page.route("**/auth/v1/token?grant_type=pkce", (route) =>
+    route.fulfill({ json: session(id) }),
+  );
+  await page.keyboard.press("s");
+  await page.getByRole("button", { name: "Sign in with Google" }).click();
+  await expect(page.getByText("River · Member")).toBeVisible();
+}
+
+async function list(page: Page) {
+  await page.getByRole("button", { name: "My aquariums" }).click();
+  return page.getByRole("group", { name: "My aquariums" }).getByRole("button");
+}
+
+async function send(page: Page, link: string) {
+  const id = randomUUID();
+  const response = await page.request.post(
+    "/api/drawings" + new URL(link).search + "&id=" + id + "&t=fish-basic",
+    {
+      headers: { "Content-Type": "image/png" },
+      data: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    },
+  );
+  expect(response.status()).toBe(201);
+  return id;
+}
+
+test("claimed aquariums reopen with their own animals and QR, and Protect blocks switching", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(patient(45000));
+  const account = randomUUID();
+  await page.goto("/display/");
+  const qr = page.getByTestId("qr");
+  const link = page.getByTestId("qr-link");
+  await expect(qr).toHaveAttribute("src", /^data:image/);
+  const original = (await link.getAttribute("href"))!;
+  const image = (await qr.getAttribute("src"))!;
+  const fish = await send(page, original);
+  await signIn(page, account);
+  await expect(page.getByText("Saved to your account")).toBeVisible();
+  const rows = await list(page);
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("1 drawing\nopen now", { useInnerText: true });
+  await page.goto("/display/?test=1");
+  await expect(qr).toHaveAttribute("src", image);
+  await page.keyboard.press("s");
+  await expect(page.getByText("Saved to your account")).toBeVisible();
+  await page.keyboard.press("n");
+  await expect(link).not.toHaveAttribute("href", original);
+  const second = (await link.getAttribute("href"))!;
+  await expect(page.getByText("Saved to your account")).toBeVisible();
+  await list(page);
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("0 drawings\nopen now", { useInnerText: true });
+  const protect = page.getByTestId("protect");
+  await protect.click();
+  await expect(
+    page.getByText("Turn off Protect this aquarium first."),
+  ).toBeVisible();
+  await expect(rows.last()).toBeDisabled();
+  await expect(link).toHaveAttribute("href", second);
+  await protect.click();
+  await protect.click();
+  await rows.last().click();
+  await expect(qr).toHaveAttribute("src", image);
+  await expect
+    .poll(() => page.evaluate(() => window.__lc?.display?.ids()))
+    .toEqual([fish]);
+
+  const other = await browser.newPage();
+  try {
+    await other.addInitScript(
+      (data) => localStorage.setItem("lc.auth", JSON.stringify(data)),
+      session(account),
+    );
+    await other.goto(new URL("/display/?test=1", original).href);
+    await expect(other.getByTestId("qr")).toHaveAttribute("src", /^data:image/);
+    await other.keyboard.press("s");
+    await (await list(other)).filter({ hasText: "1 drawing" }).click();
+    await expect(other.getByTestId("qr")).toHaveAttribute("src", image);
+    await expect
+      .poll(() => other.evaluate(() => window.__lc?.display?.ids()))
+      .toEqual([fish]);
+    const added = await send(page, (await link.getAttribute("href"))!);
+    await expect
+      .poll(() => page.evaluate(() => window.__lc?.display?.ids()), {
+        timeout: patient(20000),
+      })
+      .toContain(added);
+    const elsewhere = await page.request.get(
+      "/api/drawings" + new URL(second).search,
+    );
+    expect((await elsewhere.json()).drawings).toEqual([]);
+  } finally {
+    await other.close();
+  }
+});
+
+test("another account with just the link cannot save the aquarium", async ({
+  page,
+}) => {
+  const s = randomUUID();
+  const result = await page.request.post("/api/tank", {
+    headers: { Authorization: "Bearer pretend-access-" + randomUUID() },
+    data: { s, key: randomUUID() },
+  });
+  expect(await result.json()).toEqual({ ok: true });
+  await page.goto("/display/?s=" + s);
+  await expect(page.getByTestId("qr")).toHaveAttribute("src", /^data:image/);
+  await signIn(page, randomUUID());
+  await expect(
+    page.getByText("This aquarium isn't in your account"),
+  ).toBeVisible();
+  await expect(page.getByTestId("qr-link")).toHaveAttribute(
+    "href",
+    new RegExp(s + "$"),
+  );
+  await list(page);
+  await expect(page.getByText("No saved aquariums yet.")).toBeVisible();
+});
+
+test("sign-in saves the aquarium visible in this tab when another tab started a new one", async ({
+  page,
+}) => {
+  await page.goto("/display/");
+  const link = page.getByTestId("qr-link");
+  await expect(link).toHaveAttribute("href", /\?s=.+/);
+  const original = (await link.getAttribute("href"))!;
+  const other = await page.context().newPage();
+  try {
+    await other.goto("/display/");
+    const otherLink = other.getByTestId("qr-link");
+    await expect(otherLink).toHaveAttribute("href", original);
+    await other.keyboard.press("n");
+    await expect(otherLink).not.toHaveAttribute("href", original);
+  } finally {
+    await other.close();
+  }
+  await expect(link).toHaveAttribute("href", original);
+  await signIn(page, randomUUID());
+  await expect(page.getByText("Saved to your account")).toBeVisible();
+  await expect(link).toHaveAttribute("href", original);
+  const rows = await list(page);
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("open now");
+});
+
+test("a drawing in an unregistered aquarium stays unclaimed after sign-in", async ({
+  page,
+}) => {
+  const s = randomUUID();
+  const account = randomUUID();
+  const fish = await send(page, "https://example.invalid/color/?s=" + s);
+  await page.goto("/display/?s=" + s);
+  await expect(page.getByTestId("qr")).toHaveAttribute("src", /^data:image/);
+  await signIn(page, account);
+  await expect(
+    page.getByText("This aquarium isn't in your account"),
+  ).toBeVisible();
+  const result = await page.request.post("/api/tank", {
+    headers: { Authorization: "Bearer pretend-access-" + account },
+    data: { s, key: randomUUID() },
+  });
+  expect(result.status()).toBe(200);
+  expect(await result.json()).toEqual({ ok: false });
+  const rows = await list(page);
+  await expect(page.getByText("No saved aquariums yet.")).toBeVisible();
+  await expect(rows).toHaveCount(0);
+  const saved = await page.request.get("/api/drawings?s=" + s);
+  expect((await saved.json()).drawings).toEqual([
+    expect.objectContaining({ id: fish }),
+  ]);
+});
+
+test("same-day aquariums show distinct local start times", async ({ page }) => {
+  await page.goto("/display/");
+  const link = page.getByTestId("qr-link");
+  await expect(link).toHaveAttribute("href", /\?s=.+/);
+  const current = new URL((await link.getAttribute("href"))!).searchParams.get(
+    "s",
+  )!;
+  await signIn(page, randomUUID());
+  await expect(page.getByText("Saved to your account")).toBeVisible();
+  const starts = await page.evaluate(() =>
+    [15, 9].map((hour) => {
+      const date = new Date(2026, 5, 10, hour, 30);
+      return {
+        iso: date.toISOString(),
+        label: date.toLocaleString(undefined, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }),
+      };
+    }),
+  );
+  await page.route("**/api/me", (route) =>
+    route.fulfill({
+      json: {
+        plan: "member",
+        canChoose: false,
+        maxChoice: 10,
+        tanks: starts.map(({ iso }, index) => ({
+          id: index === 0 ? current : randomUUID(),
+          createdAt: iso,
+          lastUsedAt: starts[0].iso,
+          animals: null,
+          count: 2,
+        })),
+      },
+    }),
+  );
+  const rows = await list(page);
+  await expect(rows).toHaveText(
+    [
+      starts[0].label + " · 2 drawings\nopen now",
+      starts[1].label + " · 2 drawings",
+    ],
+    { useInnerText: true },
+  );
+  await expect(rows.first()).toHaveText(/2 drawings\nopen now$/, {
+    useInnerText: true,
+  });
+});

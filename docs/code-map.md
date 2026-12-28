@@ -34,6 +34,7 @@ Privacy page in `privacy/index.html` and home privacy link tested in `e2e/privac
 | Moving scenery: rays, bubbles, floor, seaweed | `src/display/water/index.ts`; one file per effect plus `…Math.ts`; names, colors, sizes: `src/display/water/types.ts` |
 | Painted backdrop effects | `src/display/water/drift.ts`, `src/display/water/twinkle.ts`, `src/display/water/glow.ts` and their adjacent `…Math.ts` files. Shared renderer in `src/display/water/softSpots.ts`. Tests in `src/display/water/pictureEffects.test.ts` and `e2e/display-picture-effects.spec.ts` |
 | Settings: the menu, the saved values, when the round buttons show | `src/display/settingsMenu.ts`, `src/display/settings.ts`, `src/display/settingsVisibility.ts` |
+| My aquariums and claiming | `src/display/account.ts`, `src/display/registerTank.ts`, `src/display/claim.test.ts`, `e2e/cloud/aquariums.spec.ts` |
 | Google sign-in | `src/display/account.ts`, `src/display/showSignIn.ts` |
 | Opening an aquarium by its link, "Protect" | `src/display/openByLink.ts` |
 | Speed: quality steps, picture sizes | `src/display/quality.ts`, `src/display/textureScale.ts` |
@@ -44,6 +45,7 @@ Privacy page in `privacy/index.html` and home privacy link tested in `e2e/privac
 |---|---|
 | Storing and listing drawings, the limit of 100 | `server/drawingsHandler.ts`, `server/supabaseStore.ts`; checking the PNG: `server/png.ts` |
 | Tanks, accounts, plans | `server/tankHandler.ts`, `server/meHandler.ts`, `server/plans.ts`, `server/membershipStore.ts`; tables: `supabase/membership-1-tables.sql` |
+| Claim tests and assigning an older aquarium | `server/claim.test.ts`, `supabase/set-owner.sql` |
 | The "look now" message | `server/supabaseNotifier.ts` |
 | Deleting old drawings (paused) | `server/cleanup.ts` |
 | The pretend server for browser tests | `server/fakeApi.ts`, `server/memoryStore.ts` |

@@ -72,3 +72,9 @@ Open the link from the QR code in Safari, tap Share → "Add to Home Screen". Th
 
 - Architecture and conventions: [CLAUDE.md](CLAUDE.md)
 - Phased build plan: [docs/plan.md](docs/plan.md)
+
+## My aquariums
+
+Sign in on the big screen and open **Settings → My aquariums** to return to a saved aquarium. Turn off **Protect this aquarium** before switching. Animals you clear or that leave when their time is up are remembered on that screen only. They may appear again when you open the aquarium on another screen.
+
+For an older aquarium without a tank key, see the commented example in `supabase/set-owner.sql`.

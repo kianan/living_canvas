@@ -104,12 +104,10 @@ async function handleApiRequest(
 
 export function createFakeApiMiddleware(): Connect.NextHandleFunction {
   const store = createMemoryStore();
-  const membership = createMemoryMembershipStore();
+  const membership = createMemoryMembershipStore(store);
   const tank = createTankHandler(membership);
   const me = createMeHandler({
-    async verify(token) {
-      return token === "pretend-access" ? "pretend-member" : null;
-    },
+    verify: membership.verify,
     async member(id) {
       if (!membership.members.has(id))
         membership.members.set(id, { plan: "member" });
@@ -120,7 +118,21 @@ export function createFakeApiMiddleware(): Connect.NextHandleFunction {
         plan: plan.id,
         canChoose: plan.can_choose,
         maxChoice: plan.max_animals,
-        tanks: [],
+        tanks: await Promise.all(
+          [...membership.tanks]
+            .filter(([, tank]) => tank.owner === id)
+            .map(([id, tank]) => ({
+              id,
+              animals: tank.animals,
+              ...membership.dates.get(id)!,
+            }))
+            .sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt))
+            .slice(0, 20)
+            .map(async (tank) => ({
+              ...tank,
+              count: await store.count(tank.id),
+            })),
+        ),
       };
     },
   });

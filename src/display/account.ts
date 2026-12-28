@@ -1,5 +1,8 @@
 import { AuthClient, type Session } from "@supabase/supabase-js";
 import { me } from "../shared/me";
+import type { SessionStorage } from "../shared/session";
+import { registerTank } from "./registerTank";
+import { rememberSignInTank } from "./showSignIn";
 
 declare const __LC_FAKE_API__: boolean;
 const failure = "Couldn't sign in. Try again.";
@@ -32,6 +35,9 @@ export function mountAccount(
   showSignIn: boolean,
   newTank: () => Promise<void>,
   isProtected: () => boolean,
+  storage: SessionStorage,
+  current: () => string,
+  openTank: (id: string) => void,
 ) {
   section.className = "settings-field settings-account";
   const title = document.createElement("h3");
@@ -43,15 +49,119 @@ export function mountAccount(
   action.className = "settings-fullscreen-button";
   const message = document.createElement("span");
   message.setAttribute("role", "status");
-  section.replaceChildren(title, details, action, message);
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = action.className;
+  toggle.textContent = "My aquariums";
+  const list = document.createElement("div");
+  list.className = "settings-field aquarium-list";
+  list.setAttribute("role", "group");
+  list.setAttribute("aria-label", "My aquariums");
+  section.replaceChildren(title, details, action, message, toggle, list);
+
+  let active: Session | null = null;
+  let revision = 0;
+  let listRequest = 0;
+  function collapse() {
+    listRequest++;
+    toggle.setAttribute("aria-expanded", "false");
+    list.hidden = true;
+    list.replaceChildren();
+  }
+  function protect() {
+    const locked = isProtected();
+    const hint = list.querySelector("span");
+    if (hint) hint.hidden = !locked;
+    for (const row of list.querySelectorAll("button")) row.disabled = locked;
+  }
+  async function accountData(session: Session) {
+    const response = await fetch("/api/me", {
+      headers: { Authorization: "Bearer " + session.access_token },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (response.status === 401 && active === session) {
+      void auth?.signOut({ scope: "local" });
+      guest();
+    }
+    if (!response.ok) throw new Error();
+    return me.parse(await response.json());
+  }
+
+  toggle.onclick = async () => {
+    if (!list.hidden) return collapse();
+    if (!active) return;
+    const version = ++listRequest;
+    toggle.setAttribute("aria-expanded", "true");
+    list.hidden = false;
+    list.textContent = "Loading…";
+    try {
+      const { tanks } = await accountData(active);
+      if (version !== listRequest || list.hidden) return;
+      const hint = document.createElement("span");
+      hint.textContent = "Turn off Protect this aquarium first.";
+      list.replaceChildren(hint);
+      if (!tanks.length) list.append("No saved aquariums yet.");
+      for (const tank of tanks) {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = action.className;
+        const date = new Date(tank.createdAt).toLocaleString(undefined, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        });
+        const count =
+          tank.count + (tank.count === 1 ? " drawing" : " drawings");
+        const here = tank.id === current();
+        row.textContent = date + " · " + count;
+        if (here) {
+          row.setAttribute("aria-current", "true");
+          row.append(document.createElement("br"), "open now");
+        }
+        row.onclick = () => {
+          if (!isProtected() && active && version === listRequest)
+            openTank(tank.id);
+        };
+        list.append(row);
+      }
+      protect();
+    } catch {
+      if (version === listRequest)
+        list.textContent = "Couldn't load aquariums. Try again.";
+    }
+  };
+
+  async function change(fresh: boolean) {
+    const session = active;
+    const id = current();
+    if (!session) return registerTank(storage, id, fresh);
+    reset();
+    const version = ++revision;
+    toggle.disabled = true;
+    message.hidden = true;
+    const owned = await registerTank(storage, id, fresh, session.access_token);
+    if (version !== revision) return;
+    toggle.hidden = false;
+    toggle.disabled = false;
+    message.hidden = false;
+    message.textContent =
+      owned === undefined
+        ? "Couldn't check this aquarium. Try again."
+        : owned
+          ? "Saved to your account"
+          : "This aquarium isn't in your account";
+  }
 
   let auth: ReturnType<typeof createAuth> | undefined;
   let confirming = false;
   function reset() {
+    collapse();
     if (confirming) action.textContent = "Sign out";
     confirming = false;
   }
   function guest(error = "") {
+    active = null;
+    revision++;
+    toggle.hidden = true;
     reset();
     if (!showSignIn) {
       section.hidden = true;
@@ -67,6 +177,7 @@ export function mountAccount(
       action.disabled = true;
       try {
         if (!auth || !navigator.onLine) throw new Error();
+        rememberSignInTank(current());
         const { error } = await auth.signInWithOAuth({
           provider: "google",
           options: { redirectTo: location.origin + "/display/" },
@@ -87,8 +198,10 @@ export function mountAccount(
     details.textContent = [first || session.user.email, plan]
       .filter(Boolean)
       .join(" · ");
-    message.hidden = !!plan;
-    message.textContent = plan ? "" : failure;
+    if (!plan) {
+      message.hidden = false;
+      message.textContent = failure;
+    }
     action.disabled = false;
     action.textContent = "Sign out";
     action.onclick = () => {
@@ -100,6 +213,10 @@ export function mountAccount(
         return;
       }
       action.disabled = true;
+      active = null;
+      revision++;
+      collapse();
+      toggle.hidden = true;
       if (!keepsTank) void newTank();
       void auth?.signOut({ scope: "local" });
     };
@@ -109,7 +226,8 @@ export function mountAccount(
     let session: Session | null = null;
     try {
       auth = createAuth();
-      auth.onAuthStateChange((event) => {
+      auth.onAuthStateChange((event, next) => {
+        if (event === "TOKEN_REFRESHED" && active) active = next;
         if (event === "SIGNED_OUT") guest();
       });
       if (callback && !callback.code) return guest(failure);
@@ -120,19 +238,14 @@ export function mountAccount(
         : await auth.getSession();
       session = result.data.session;
       if (!session) return guest(callback ? failure : "");
-      const response = await fetch("/api/me", {
-        headers: { Authorization: "Bearer " + session.access_token },
-        signal: AbortSignal.timeout(10000),
-      });
-      if (response.status === 401) {
-        void auth.signOut({ scope: "local" });
-        return guest();
-      }
-      if (!response.ok) throw new Error();
-      const { plan } = me.parse(await response.json());
+      active = session;
+      void change(false);
+      const { plan } = await accountData(session);
+      if (!active) return;
       signedIn(session, plan === "premium" ? "Premium" : "Member");
     } catch {
-      if (session) signedIn(session);
+      if (session && active) signedIn(session);
+      else if (session) return;
       else guest(failure);
     }
   }
@@ -140,5 +253,5 @@ export function mountAccount(
   guest();
   action.disabled = true;
   void restore();
-  return reset;
+  return { reset, protect, change };
 }
