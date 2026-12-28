@@ -115,7 +115,7 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 | member-02 ✅ | Plans and tanks in the database | — |
 | member-03 ✅ | Sign in on the big screen | member-01, member-02 |
 | member-04 🤖 | My aquariums | member-12 |
-| member-05 🧑🤖 | Protect the aquariums from before | member-02 |
+| member-05 ✅ | Protect the aquariums from before (run 2026-12-28; once more in member-10) | member-02 |
 | member-06 🤖 | As many animals as the plan allows | member-04, member-05 |
 | member-07 🤖 | The types that belong to the plan | member-04, member-05 |
 | member-08 🤖 | Premium: how many animals? | member-06 |
