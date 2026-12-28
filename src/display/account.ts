@@ -2,6 +2,7 @@ import { AuthClient, type Session } from "@supabase/supabase-js";
 import { me } from "../shared/me";
 import type { SessionStorage } from "../shared/session";
 import { registerTank } from "./registerTank";
+import { rememberSignInTank } from "./showSignIn";
 
 declare const __LC_FAKE_API__: boolean;
 const failure = "Couldn't sign in. Try again.";
@@ -174,6 +175,7 @@ export function mountAccount(
       action.disabled = true;
       try {
         if (!auth || !navigator.onLine) throw new Error();
+        rememberSignInTank(current());
         const { error } = await auth.signInWithOAuth({
           provider: "google",
           options: { redirectTo: location.origin + "/display/" },

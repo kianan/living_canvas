@@ -34,7 +34,7 @@ import {
 } from "./settings";
 import { createDisplaySettingsMenu } from "./settingsMenu";
 import { isTypingTarget } from "./settingsVisibility";
-import { signInShown } from "./showSignIn";
+import { signInShown, takeSignInTank } from "./showSignIn";
 import { DisplayTankSync } from "./tankSync";
 import { createWakeLockController } from "./wakeLock";
 
@@ -464,7 +464,10 @@ function resolveInitialSessionId(): string {
   if (hasSessionParam) {
     stripSessionParamFromAddress();
   }
-  const storedId = getStoredSessionId(storage);
+  // Discard abandoned sign-ins on ordinary visits. A callback resumes the
+  // visible aquarium without changing another tab's stored selection.
+  const pendingId = cloud ? takeSignInTank() : null;
+  const storedId = (callback && pendingId) ?? getStoredSessionId(storage);
   const decision = decideSession({
     linkId,
     storedId,
