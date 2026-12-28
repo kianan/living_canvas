@@ -147,3 +147,92 @@ test("Escape, close and outside click return focus to settings", async ({ page }
   await expect(menu).toBeHidden();
   await expect(gear).toBeFocused();
 });
+
+test.describe("guest settings with Account", () => {
+  // Only the cloud build includes Account. Use Playwright's fake API server.
+  test.use({ baseURL: "http://localhost:4274" });
+
+  for (const [width, height] of [
+    [390, 760],
+    [390, 600],
+    [844, 390],
+    [1180, 688],
+  ] as const) {
+    test(`guest controls and labels do not overlap at ${width}x${height}`, async ({
+      page,
+    }) => {
+      const menu = await openSettings(page, width, height);
+      await expect(
+        menu.getByRole("heading", { name: "Account" }),
+      ).toBeVisible();
+      await expect(
+        menu.getByRole("button", { name: "Sign in with Google" }),
+      ).toBeEnabled();
+
+      const area = menu.locator(".settings-menu-columns");
+      for (const end of ["top", "bottom"] as const) {
+        await area.evaluate((el, edge) => {
+          el.scrollTop = edge === "top" ? 0 : el.scrollHeight;
+        }, end);
+        const overlaps = await menu.evaluate((root) => {
+          const area = root.querySelector(".settings-menu-columns")!;
+          const clip = area.getBoundingClientRect();
+          // Account is an h3 with settings-label. Clip scrolling items only,
+          // since the header and close button stay above the scroll area.
+          const items = Array.from(
+            root.querySelectorAll<HTMLElement>(
+              "button, input, .settings-label, .settings-menu-title",
+            ),
+          ).map((el) => {
+            const rect = el.getBoundingClientRect();
+            const scrolling = area.contains(el);
+            return {
+              name: el.dataset.testid ?? el.textContent,
+              left: rect.left,
+              right: rect.right,
+              top: scrolling ? Math.max(rect.top, clip.top) : rect.top,
+              bottom: scrolling
+                ? Math.min(rect.bottom, clip.bottom)
+                : rect.bottom,
+            };
+          });
+          const collisions: string[] = [];
+          for (const [index, a] of items.entries()) {
+            for (const b of items.slice(index + 1)) {
+              if (
+                Math.max(a.left, b.left) < Math.min(a.right, b.right) &&
+                Math.max(a.top, b.top) < Math.min(a.bottom, b.bottom)
+              ) {
+                collisions.push(`${a.name} overlaps ${b.name}`);
+              }
+            }
+          }
+          return collisions;
+        });
+        expect.soft(overlaps, end).toEqual([]);
+      }
+
+      const clear = menu.getByTestId("clear-all-animals");
+      if (width === 390 || width === 844) {
+        const columns = menu.locator(".settings-menu-column");
+        await expect(columns).toHaveCount(2);
+        for (const column of await columns.all()) {
+          const overflow = await column.evaluate(
+            (el) => el.scrollHeight - el.clientHeight,
+          );
+          expect(overflow).toBeLessThanOrEqual(0);
+        }
+        const remaining = await area.evaluate(
+          (el) => el.scrollHeight - el.clientHeight - el.scrollTop,
+        );
+        expect(Math.abs(remaining)).toBeLessThanOrEqual(1);
+        await expect(clear).toBeInViewport({ ratio: 1 });
+      } else {
+        const hour = await box(menu.getByTestId("animals-stay-60"));
+        expect(
+          Math.abs((await box(clear)).bottom - hour.bottom),
+        ).toBeLessThanOrEqual(2);
+      }
+    });
+  }
+});
