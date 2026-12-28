@@ -1,13 +1,19 @@
 declare const __LC_FAKE_API__: boolean;
 
-// Set to true when Google shows the app's name (member-12).
-const SHOW_SIGN_IN: boolean = false;
+// Google now shows “Living Canvas”. Set this to false to hide the button again.
+const SHOW_SIGN_IN: boolean = true;
 
-export function signInShown(storage: Pick<Storage, "getItem">): boolean {
-  if (SHOW_SIGN_IN) return true;
+export function signInShown(
+  storage: Pick<Storage, "getItem">,
+  enabled = SHOW_SIGN_IN,
+): boolean {
+  if (!__LC_FAKE_API__) return enabled;
   try {
-    return __LC_FAKE_API__ && storage.getItem("lc.test.showSignIn") === "1";
+    const override = storage.getItem("lc.test.showSignIn");
+    if (override === "0") return false;
+    if (override === "1") return true;
   } catch {
-    return false;
+    // Blocked storage leaves the build setting in effect.
   }
+  return enabled;
 }

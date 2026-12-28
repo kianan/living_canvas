@@ -2,6 +2,12 @@ import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("lc.test.showSignIn", "0"),
+  );
+});
+
 async function seedAccount(page: Page) {
   await page.addInitScript((id) => {
     if (sessionStorage.getItem("seeded")) return;
