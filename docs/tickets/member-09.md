@@ -1,25 +1,32 @@
-# member-09 — Privacy page, and deleting my data
+# member-09 — Deleting my data   🤖🧑
 
-**Goal:** a grown-up understands what is stored, and can remove it. Google wants such a page before everybody may sign in.
+**Goal:** a grown-up can remove what Living Canvas keeps for their account, without writing an e-mail.
 
-Read `docs/membership.md` first: design, safety rules and rules for every ticket.
+Starts after member-04 is merged. Read `docs/code-map.md`, then `docs/membership.md`: design, safety rules and rules for every ticket. The privacy page exists already (member-13, member-14).
+
+**This deletes children's drawings for good. In doubt, delete nothing and say so.**
 
 ## Scope
-- **The page is built in member-13; here it only gets the sentence about "Delete my data" and the link from "Account".** `/privacy/`, a plain page, linked from the first page and from "Account": what is stored (drawings, the names on them, the account's e-mail address and name from Google), where (Supabase, Vercel), for how long, who can see it (everyone who has
-  the tank's link), visitor counting without cookies, no advertising, children need no account, how to have things deleted. Plain words, at most one screen and a half on a phone. The contact address is a placeholder that the user fills in.
-- Settings menu → Account → **"Delete my data"**: explains in one sentence what goes, then the word DELETE has to be typed. `DELETE /api/me` removes the drawings of all tanks the account owns, the tanks, and the member.
-  - **The sign-in itself in `auth.users` stays,** because the user's other app may use it. The text says: "Your sign-in is kept, because it can also be used for another app of ours. Write to us to remove it."
-  - It works in steps that can be repeated: drawings first, then rows. If it stops halfway, the menu says so and the next try finishes it.
+- Settings menu → Account: a link to `/privacy/`, and **"Delete my data"**. It first says exactly what goes, with numbers from the server: "This deletes 3 aquariums with 41 drawings. It can't be undone." Then the word DELETE has to be typed.
+- `DELETE /api/me` removes the drawings of **all** tanks the account owns (not only the 20 in the list), then those tanks, then the member.
+  - It checks the owner of each tank again on the server right before deleting its drawings. No tank id is ever taken from the browser.
+  - **A protected tank (`lc_tanks.protected`) is never deleted.** It keeps its drawings, its row and its protection, and only loses its owner. The text names it: "1 protected aquarium stays, and is no longer in your account."
+  - It works in steps that can be repeated: drawings, tanks, member. If it stops halfway, the menu says so, and the next try finishes it.
+- **A screen with "Protect this aquarium" on** doesn't offer the button; one line says to turn Protect off first.
+- **The sign-in itself in `auth.users` stays,** because the user's other app may use it. The text says: "Your Google sign-in details (e-mail, name) are kept, because another app of ours may use them. Write to us to remove them." with the link to `/privacy/`.
 - Afterwards the screen is signed out and shows a new guest tank.
+- Privacy page, "Deleting your data": one more sentence about the button and what it leaves; the rest stays.
 
 ## Acceptance criteria
-1. Unit tests: only my tanks are touched; a tank without an owner and somebody else's tank stay; a failure in the middle, then a second try; a call without a token does nothing.
-2. A unit test makes sure that no code calls a function that deletes a user from `auth.users`.
-3. e2e (cloud): typing something else than DELETE keeps the button off; after deleting, the old link shows an empty tank and the list is gone.
-4. e2e: the privacy page opens from both places, without sign-in code and without Three.js, and has no horizontal scrolling at 390 px.
+1. Unit tests: only my tanks are touched; a tank without an owner, somebody else's tank and a protected tank keep every drawing; more than 20 tanks; a failure after each step, then a second try that finishes; a call without a token, or with a bad one, does nothing.
+2. Unit test: a tank that changes its owner between the list and the delete keeps its drawings.
+3. A unit test makes sure that no code calls a function that deletes a user from `auth.users`.
+4. e2e (cloud): the numbers are right; anything else than DELETE keeps the button off; after deleting, the old link shows an empty tank, the list is gone and the screen is signed out.
+5. e2e (cloud): with Protect on, there is no way to delete.
+6. e2e: the privacy page says the new sentence, with JavaScript off, and doesn't scroll sideways at 390 px.
 
 ## User before the merge
-Read the page and fill in the contact address. It is a plain description, not legal advice.
+Look at pictures of each step and say yes. Tests run only against the pretend server, never against real drawings.
 
 ## Out of scope
-A cookie banner, terms of use, downloading all drawings.
+Deleting a single tank or drawing, downloading all drawings, a cookie banner, terms of use.

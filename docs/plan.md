@@ -114,12 +114,12 @@ Goal: a grown-up signs in with Google on the big screen, keeps the aquarium, and
 | member-01 ✅ | Google sign-in for the project | — |
 | member-02 ✅ | Plans and tanks in the database | — |
 | member-03 ✅ | Sign in on the big screen | member-01, member-02 |
-| member-04 🤖 | My aquariums | member-03 |
+| member-04 🤖 | My aquariums | member-12 |
 | member-05 🧑🤖 | Protect the aquariums from before | member-02 |
 | member-06 🤖 | As many animals as the plan allows | member-04, member-05 |
 | member-07 🤖 | The types that belong to the plan | member-04, member-05 |
 | member-08 🤖 | Premium: how many animals? | member-06 |
-| member-09 🤖 | Deleting my data (its privacy page comes first, in member-13) | member-04, member-13 |
+| member-09 🤖🧑 | Deleting my data (a protected aquarium is never deleted) | member-04, member-14 |
 | member-10 🧑 | Switch the limits on, and try it | all |
 | member-11 ✅ | Hide "Sign in with Google" for now | member-03 |
 | member-12 🤖 | Show "Sign in with Google" again (Google shows the name since 2026-12-28) | member-13, member-11 |
