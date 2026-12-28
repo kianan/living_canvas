@@ -204,21 +204,26 @@ html.qr-hidden .qr-card {
 
 .settings-menu {
   position: fixed;
-  top: 76px;
-  right: 16px;
-  z-index: 20;
-  width: min(340px, calc(100vw - 32px));
-  max-height: calc(100vh - 376px);
-  overflow-y: auto;
+  top: 50%;
+  left: 50%;
+  right: auto;
+  transform: translate(-50%, -50%);
+  z-index: 30;
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px 20px 16px;
+  gap: 0;
+  padding: 0;
   border-radius: 18px;
   background: rgba(7, 26, 52, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.22);
   color: #f8fafc;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+  box-shadow:
+    0 16px 40px rgba(0, 0, 0, 0.42),
+    0 0 0 100vmax rgba(4, 18, 36, 0.45);
   backdrop-filter: blur(10px);
   pointer-events: auto;
 }
@@ -228,19 +233,55 @@ html.qr-hidden .qr-card {
   display: none;
 }
 
-/* Laptops and 1080p projectors: beside the QR card instead of above it, so everything fits without scrolling. */
-@media (max-height: 1200px) and (min-width: 900px) {
-  .settings-menu {
-    right: 236px;
-    max-height: calc(100vh - 92px);
-  }
-}
-
 .settings-menu-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-shrink: 0;
+  padding: 16px 16px 12px 20px;
+}
+
+.settings-menu-columns {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
+  column-gap: 20px;
+  padding: 4px 20px 20px;
+}
+
+.settings-menu-column {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.settings-menu-column > * {
+  flex-shrink: 0;
+}
+
+.settings-menu-column:first-child {
+  padding-right: 20px;
+  border-right: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+@media (max-width: 699px) {
+  .settings-menu-columns {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 14px;
+  }
+
+  .settings-menu-column:first-child {
+    padding-right: 0;
+    padding-bottom: 16px;
+    border-right: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  }
 }
 
 .settings-menu-title {
@@ -439,6 +480,7 @@ html.qr-hidden .qr-card {
   flex-direction: column;
   gap: 8px;
   padding-top: 12px;
+  margin-top: auto;
   border-top: 1px solid rgba(255, 255, 255, 0.16);
 }
 
@@ -571,15 +613,9 @@ body.cursor-hidden * {
   cursor: none !important;
 }
 
-.settings-menu > * {
-  flex-shrink: 0;
-}
-
 .settings-account {
   font-size: 0.875rem;
   overflow-wrap: anywhere;
-  padding-bottom: 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
 }
 
 .settings-account h3 {
@@ -653,6 +689,15 @@ body.cursor-hidden * {
   outline-offset: 1px;
 }
 
+.aquarium-list {
+  max-height: 176px;
+  overflow-y: auto;
+}
+
+.aquarium-list > button {
+  flex-shrink: 0;
+}
+
 .aquarium-list[hidden] {
   display: none;
 }
@@ -664,4 +709,10 @@ body.cursor-hidden * {
 
 .aquarium-list button[aria-current] {
   border-color: #7dd3fc;
+}
+
+@media (max-width: 699px) {
+  .aquarium-list {
+    max-height: none;
+  }
 }

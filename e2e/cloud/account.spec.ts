@@ -182,7 +182,7 @@ test("guest settings offer Google sign-in for grown-ups", async ({ page }) => {
   await page.keyboard.press("s");
   const menu = page.getByTestId("settings-menu");
   await expect(menu.getByLabel("Aquarium name")).toBeVisible();
-  const account = menu.locator(":scope > :visible").nth(1);
+  const account = menu.locator(".settings-account");
   await expect(account.getByRole("heading", { name: "Account" })).toBeVisible();
   await expect(
     account.getByText("For grown-ups. Children don't need an account.", {
@@ -227,3 +227,41 @@ for (const viewport of [
     await expect(button).toBeInViewport({ ratio: 1 });
   });
 }
+
+test("four aquariums fit in landscape settings without clipping the open row", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1180, height: 688 });
+  await pretendGoogle(page);
+  await (await open(page)).click();
+  const menu = page.getByTestId("settings-menu");
+  await expect(menu).toContainText("River · Member");
+  // Keep the signed-in aquarium and add three more with the same response shape.
+  await page.route("**/api/me", async (route) => {
+    const response = await route.fetch();
+    const account: { tanks: { id: string }[] } = await response.json();
+    const [current] = account.tanks;
+    const siblings = Array.from({ length: 3 }, () => ({
+      ...current,
+      id: randomUUID(),
+    }));
+    await route.fulfill({
+      json: { ...account, tanks: [current, ...siblings] },
+    });
+  });
+  await page.reload();
+  await page.keyboard.press("s");
+  await expect(menu).toContainText("River · Member");
+  await menu.getByRole("button", { name: "My aquariums" }).click();
+  const rows = menu.locator(".aquarium-list").getByRole("button");
+  await expect(rows).toHaveCount(4);
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await expect(menu.getByTestId("clear-all-animals")).toBeInViewport({
+    ratio: 1,
+  });
+  const current = rows.filter({ hasText: /open now/i });
+  await expect(current).toBeVisible();
+  expect(
+    await current.evaluate((row) => row.scrollHeight <= row.clientHeight),
+  ).toBe(true);
+});

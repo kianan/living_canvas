@@ -37,9 +37,9 @@ test("guest settings start with Aquarium name without requesting sign-in", async
   await page.keyboard.press("s");
   const menu = page.getByTestId("settings-menu");
   await expect(menu.getByLabel("Aquarium name")).toBeVisible();
-  await expect(menu.locator(":scope > :visible").nth(1)).toHaveText(
-    "Aquarium name",
-  );
+  await expect(
+    menu.locator(".settings-menu-column").first().locator(":scope > *").first(),
+  ).toHaveText("Aquarium name");
   await expect(menu.getByText("Account", { exact: true })).toBeHidden();
   await expect(menu.getByText("Sign in with Google")).toBeHidden();
   expect(scripts.length).toBeGreaterThan(0);
