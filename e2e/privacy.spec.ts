@@ -6,11 +6,13 @@ test("families can find privacy, email the project and return home", async ({
   await page.goto("/");
   await expect(
     page.getByText(
-      "Children color a sea animal on a tablet and watch it swim on the big screen with everyone else’s animals.",
+      "Children color a sea animal on a tablet. A moment later it swims across the big screen, with everybody else’s.",
     ),
   ).toBeVisible();
   await expect(
-    page.getByText(/grown-up can sign in with Google to keep their aquarium/i),
+    page.getByText(
+      "A grown-up can sign in with Google to link the big screen to their own account.",
+    ),
   ).toBeVisible();
   await page.getByRole("link", { name: "Privacy" }).click();
   await expect(page).toHaveURL("/privacy/");

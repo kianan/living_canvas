@@ -11,24 +11,705 @@
     <link rel="icon" type="image/png" href="/icons/icon-180.png" />
     <link rel="apple-touch-icon" href="/icons/icon-180.png" />
     <title>Living Canvas</title>
+    <style>
+      /* Layout: the page starts as paper and turns into water; the fish crosses the line. One light look, on purpose. */
+      :root {
+        --paper: #fbfdfd;
+        --ink: #12324a;
+        --soft: #48647a;
+        --accent: #0b6570;
+        --sun: #ffd25e;
+        --display:
+          ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui,
+          sans-serif;
+        --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font: 1.125rem/1.55 var(--body);
+      }
+      [data-theme="aquarium"] {
+        --paper: #fbfdfd;
+        --ink: #12324a;
+        --soft: #48647a;
+        --accent: #0b6570;
+        --foam: #e3f4f3;
+        --sun: #ffd25e;
+        --lagoon-top: #1b7fbd;
+        --lagoon-bottom: #08294d;
+      }
+      [data-theme] {
+        background: var(--paper);
+        color: var(--ink);
+      }
+      h1,
+      h2,
+      h3,
+      h4 {
+        font-family: var(--display);
+        text-wrap: balance;
+        margin: 0;
+        line-height: 1.1;
+      }
+      .intro h2 {
+        font-size: clamp(2.6rem, 8vw, 4.75rem);
+        letter-spacing: -0.02em;
+        font-weight: 800;
+      }
+      h2,
+      .places h3,
+      .steps-title {
+        font-size: clamp(1.7rem, 4vw, 2.4rem);
+        font-weight: 800;
+      }
+      h3,
+      h4 {
+        font-size: 1.25rem;
+        font-weight: 700;
+      }
+      p {
+        margin: 0;
+        max-width: 60ch;
+      }
+      a {
+        color: var(--accent);
+      }
+      a:focus-visible,
+      .strip:focus-visible {
+        outline: 4px solid var(--sun);
+        outline-offset: 3px;
+      }
+      .wrap {
+        width: min(1080px, 100% - 40px);
+        margin-inline: auto;
+      }
+      .top {
+        padding: 24px 0 clamp(24px, 5vw, 44px);
+      }
+      .name {
+        font-size: 1.2rem;
+        font-weight: 700;
+      }
+      .intro {
+        display: grid;
+        gap: 18px;
+      }
+      .intro p {
+        font-size: 1.2rem;
+        color: var(--soft);
+        max-width: 44ch;
+      }
+      .go {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-top: 6px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        min-height: 56px;
+        padding: 0 26px;
+        border-radius: 28px;
+        font: 700 1.1rem var(--display);
+        text-decoration: none;
+        border: 3px solid var(--accent);
+      }
+      .main {
+        background: var(--accent);
+        color: #fff;
+      }
+      .other {
+        background: var(--paper);
+      }
+      .scene {
+        overflow: hidden;
+        margin-top: 12px;
+      }
+      .scene svg {
+        display: block;
+        width: clamp(100%, 900px, 245%);
+        position: relative;
+        left: 50%;
+        transform: translateX(-50%);
+      }
+      @media (max-width: 780px) {
+        [data-theme="aquarium"] .turtle {
+          transform: translate(180px, 36px) scale(0.86);
+        }
+        [data-theme="aquarium"] .octopus {
+          transform: translate(-326px, 108px) scale(0.78);
+        }
+        [data-theme="aquarium"] .turtle,
+        [data-theme="aquarium"] .octopus {
+          transform-box: fill-box;
+          transform-origin: center;
+        }
+      }
+      .bob,
+      .drift {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: bob 6s ease-in-out infinite alternate;
+      }
+      .drift {
+        animation: drift 9s ease-in-out infinite alternate;
+      }
+      @keyframes bob {
+        from {
+          transform: rotate(9deg);
+        }
+        to {
+          transform: translateY(12px) rotate(15deg);
+        }
+      }
+      @keyframes drift {
+        from {
+          transform: translateX(-18px);
+        }
+        to {
+          transform: translate(22px, -10px);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .bob {
+          animation: none;
+          transform: rotate(12deg);
+        }
+        .drift {
+          animation: none;
+        }
+      }
+      [data-theme] > section,
+      .grown {
+        padding: clamp(48px, 8vw, 84px) 0;
+      }
+      .steps {
+        list-style: none;
+        padding: 0;
+        margin: 30px 0 0;
+        display: grid;
+        gap: 28px;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+      }
+      .steps li {
+        display: grid;
+        gap: 8px;
+        align-content: start;
+        border-top: 4px solid var(--ink);
+        padding-top: 16px;
+      }
+      .steps b {
+        font: 800 1.9rem/1 var(--display);
+        color: var(--accent);
+      }
+      .steps p,
+      .grown p {
+        color: var(--soft);
+      }
+      .places {
+        background: var(--foam);
+      }
+      .places p {
+        margin-top: 10px;
+      }
+      .strip {
+        display: flex;
+        gap: 16px;
+        max-width: 1600px;
+        margin-inline: auto;
+        container-type: scroll-state;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        margin-top: 26px;
+        padding: 4px clamp(20px, calc((100% - 1080px) / 2), 260px) 14px;
+        scroll-padding-inline: max(20px, calc((100% - 1080px) / 2));
+      }
+      .strip figure {
+        content-visibility: auto;
+        contain-intrinsic-height: auto calc(min(42.75vw, 225px) + 27px);
+        flex: 0 0 min(76vw, 400px);
+        margin: 0;
+        scroll-snap-align: start;
+      }
+      /* Native lazy loading can fetch the entire row. Only four cards
+         can enter the strip before it scrolls. Keep their siblings sized
+         for snapping, but defer their images until the row moves. */
+      @container not scroll-state(scrollable: left) {
+        .strip figure:nth-child(n + 5) img {
+          display: none;
+        }
+        .strip figure:nth-child(n + 5):has(img)::before {
+          content: "";
+          display: block;
+          aspect-ratio: 16/9;
+        }
+      }
+      .lagoon {
+        background: linear-gradient(var(--lagoon-top), var(--lagoon-bottom));
+      }
+      .place,
+      .lagoon {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16/9;
+        object-fit: cover;
+        border-radius: 14px;
+      }
+      figcaption {
+        font: 700 1.05rem var(--display);
+        margin-top: 8px;
+      }
+      .grown ul {
+        margin: 24px 0 0;
+        padding: 0;
+        list-style: none;
+        display: grid;
+        gap: 26px 40px;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+      }
+      .grown li {
+        display: grid;
+        gap: 4px;
+        align-content: start;
+      }
+      footer {
+        border-top: 1px solid #cfdfe3;
+        padding: 22px 0 36px;
+      }
+      footer .wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 24px;
+        justify-content: space-between;
+        color: var(--soft);
+      }
+    </style>
   </head>
   <body>
+    <header class="wrap top">
+      <h1 class="name">Living Canvas</h1>
+    </header>
     <main>
-      <h1>Living Canvas</h1>
-      <p>
-        Children color a sea animal on a tablet and watch it swim on the big
-        screen with everyone else’s animals. When Google sign-in is available, a
-        grown-up can sign in with Google to keep their aquarium.
-      </p>
-      <nav aria-label="Pages">
+      <section data-theme="aquarium">
+        <div class="wrap intro">
+          <h2>Color a fish.<br />Watch it swim.</h2>
+          <p>
+            Children color a sea animal on a tablet. A moment later it swims
+            across the big screen, with everybody else’s.
+          </p>
+          <div class="go">
+            <a class="btn main" href="/display/">Open the aquarium</a>
+            <a class="btn other" href="#aquarium-start">How to start</a>
+          </div>
+        </div>
+        <div class="scene">
+          <svg
+            viewBox="0 0 1600 760"
+            role="img"
+            aria-label="A clownfish dives from paper into the sea. Above the water it is only an outline; below, it is colored in."
+          >
+            <!-- Paths from the aquarium templates, with fills beneath the outlines. -->
+            <defs>
+              <pattern
+                id="aquarium-crayon"
+                width="26"
+                height="26"
+                patternUnits="userSpaceOnUse"
+                patternTransform="rotate(-38)"
+              >
+                <path
+                  d="M0 6H26M0 19H26"
+                  stroke="#fff"
+                  stroke-width="6"
+                  opacity=".2"
+                />
+              </pattern>
+              <clipPath id="aquarium-sea">
+                <path
+                  d="M0 268Q100 236 200 262T400 262T600 262T800 262T1000 262T1200 262T1400 262T1600 262V760H0Z"
+                />
+              </clipPath>
+              <symbol id="aquarium-clownfish-paper" viewBox="0 0 1024 1024">
+                <path
+                  fill="#fff"
+                  d="M 270 456 Q 308 402, 355 368 C 365 258, 488 214, 548 278 C 594 226, 696 248, 705 356 Q 742 366, 775 384 C 858 408, 922 454, 922 512 C 922 570, 858 616, 775 640 Q 742 658, 705 672 C 712 752, 656 786, 616 764 C 598 754, 598 722, 605 694 Q 550 700, 495 694 C 490 764, 428 790, 380 762 C 348 742, 344 698, 355 656 Q 308 622, 270 568 C 206 646, 114 662, 102 586 C 92 536, 92 488, 102 438 C 114 362, 206 378, 270 456 Z"
+                />
+                <g
+                  fill="none"
+                  stroke="var(--ink)"
+                  stroke-width="11"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M 270 456 Q 308 402, 355 368 C 365 258, 488 214, 548 278 C 594 226, 696 248, 705 356 Q 742 366, 775 384 C 858 408, 922 454, 922 512 C 922 570, 858 616, 775 640 Q 742 658, 705 672 C 712 752, 656 786, 616 764 C 598 754, 598 722, 605 694 Q 550 700, 495 694 C 490 764, 428 790, 380 762 C 348 742, 344 698, 355 656 Q 308 622, 270 568 C 206 646, 114 662, 102 586 C 92 536, 92 488, 102 438 C 114 362, 206 378, 270 456 Z"
+                  />
+                  <path d="M 270 456 Q 290 512, 270 568" />
+                  <path d="M 355 368 Q 378 512, 355 656" />
+                  <path
+                    d="M 355 368 Q 425 338, 495 330 Q 550 324, 605 330 Q 658 338, 705 356"
+                  />
+                  <path d="M 355 656 Q 424 686, 495 694" />
+                  <path d="M 605 694 Q 656 688, 705 672" />
+                  <path d="M 495 330 C 522 440, 522 584, 495 694" />
+                  <path d="M 605 330 C 636 440, 636 584, 605 694" />
+                  <path d="M 705 356 Q 684 514, 705 672" />
+                  <path d="M 775 384 Q 756 512, 775 640" />
+                  <circle cx="832" cy="480" r="42" />
+                  <circle cx="839" cy="478" r="13" />
+                  <path d="M 838 558 Q 868 580, 896 552" />
+                </g>
+              </symbol>
+              <symbol id="aquarium-clownfish-color" viewBox="0 0 1024 1024">
+                <path
+                  fill="#ff8a3c"
+                  d="M 270 456 Q 308 402, 355 368 C 365 258, 488 214, 548 278 C 594 226, 696 248, 705 356 Q 742 366, 775 384 C 858 408, 922 454, 922 512 C 922 570, 858 616, 775 640 Q 742 658, 705 672 C 712 752, 656 786, 616 764 C 598 754, 598 722, 605 694 Q 550 700, 495 694 C 490 764, 428 790, 380 762 C 348 742, 344 698, 355 656 Q 308 622, 270 568 C 206 646, 114 662, 102 586 C 92 536, 92 488, 102 438 C 114 362, 206 378, 270 456 Z"
+                />
+                <path
+                  fill="#fff7ea"
+                  d="M495 330C522 440 522 584 495 694Q550 700 605 694C636 584 636 440 605 330Q550 324 495 330Z"
+                />
+                <path
+                  fill="#fff7ea"
+                  d="M705 356Q742 366 775 384Q756 512 775 640Q742 658 705 672Q684 514 705 356Z"
+                />
+                <path
+                  fill="var(--sun)"
+                  d="M270 456C206 378 114 362 102 438C92 488 92 536 102 586C114 662 206 646 270 568Q290 512 270 456Z"
+                />
+                <path
+                  fill="url(#aquarium-crayon)"
+                  d="M 270 456 Q 308 402, 355 368 C 365 258, 488 214, 548 278 C 594 226, 696 248, 705 356 Q 742 366, 775 384 C 858 408, 922 454, 922 512 C 922 570, 858 616, 775 640 Q 742 658, 705 672 C 712 752, 656 786, 616 764 C 598 754, 598 722, 605 694 Q 550 700, 495 694 C 490 764, 428 790, 380 762 C 348 742, 344 698, 355 656 Q 308 622, 270 568 C 206 646, 114 662, 102 586 C 92 536, 92 488, 102 438 C 114 362, 206 378, 270 456 Z"
+                />
+                <circle cx="832" cy="480" r="42" fill="#fff" />
+                <g
+                  fill="none"
+                  stroke="var(--ink)"
+                  stroke-width="11"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M 270 456 Q 308 402, 355 368 C 365 258, 488 214, 548 278 C 594 226, 696 248, 705 356 Q 742 366, 775 384 C 858 408, 922 454, 922 512 C 922 570, 858 616, 775 640 Q 742 658, 705 672 C 712 752, 656 786, 616 764 C 598 754, 598 722, 605 694 Q 550 700, 495 694 C 490 764, 428 790, 380 762 C 348 742, 344 698, 355 656 Q 308 622, 270 568 C 206 646, 114 662, 102 586 C 92 536, 92 488, 102 438 C 114 362, 206 378, 270 456 Z"
+                  />
+                  <path d="M 270 456 Q 290 512, 270 568" />
+                  <path d="M 355 368 Q 378 512, 355 656" />
+                  <path
+                    d="M 355 368 Q 425 338, 495 330 Q 550 324, 605 330 Q 658 338, 705 356"
+                  />
+                  <path d="M 355 656 Q 424 686, 495 694" />
+                  <path d="M 605 694 Q 656 688, 705 672" />
+                  <path d="M 495 330 C 522 440, 522 584, 495 694" />
+                  <path d="M 605 330 C 636 440, 636 584, 605 694" />
+                  <path d="M 705 356 Q 684 514, 705 672" />
+                  <path d="M 775 384 Q 756 512, 775 640" />
+                  <circle cx="832" cy="480" r="42" />
+                  <circle cx="839" cy="478" r="13" />
+                  <path d="M 838 558 Q 868 580, 896 552" />
+                </g>
+              </symbol>
+              <symbol id="aquarium-turtle-color" viewBox="0 0 1024 1024">
+                <path
+                  fill="#8fd16a"
+                  d="M 160 540 C 166 476, 184 430, 210 395 C 242 342, 282 294, 325 265 C 386 232, 464 232, 525 265 C 568 294, 608 342, 640 395 C 666 430, 682 466, 690 500 C 730 448, 764 378, 836 380 C 906 382, 946 432, 944 478 C 942 528, 898 564, 824 568 C 764 572, 720 578, 675 595 Q 658 602, 640 610 C 644 686, 612 762, 534 772 C 470 780, 444 734, 472 682 C 484 658, 496 642, 510 628 Q 418 638, 325 626 C 320 688, 286 742, 220 746 C 168 748, 152 708, 174 666 C 188 640, 200 622, 215 608 C 154 606, 90 604, 84 580 C 78 558, 118 542, 160 540 Z"
+                />
+                <path
+                  fill="#b98be8"
+                  d="M160 540C166 476 184 430 210 395C242 342 282 294 325 265C386 232 464 232 525 265C568 294 608 342 640 395C666 430 682 466 690 500Q618 550 535 564Q425 578 315 568Q238 560 160 540Z"
+                />
+                <path
+                  fill="var(--sun)"
+                  d="M340 365Q425 356 510 365Q526 465 535 564Q425 578 315 568Q324 466 340 365Z"
+                />
+                <path
+                  fill="url(#aquarium-crayon)"
+                  d="M 160 540 C 166 476, 184 430, 210 395 C 242 342, 282 294, 325 265 C 386 232, 464 232, 525 265 C 568 294, 608 342, 640 395 C 666 430, 682 466, 690 500 C 730 448, 764 378, 836 380 C 906 382, 946 432, 944 478 C 942 528, 898 564, 824 568 C 764 572, 720 578, 675 595 Q 658 602, 640 610 C 644 686, 612 762, 534 772 C 470 780, 444 734, 472 682 C 484 658, 496 642, 510 628 Q 418 638, 325 626 C 320 688, 286 742, 220 746 C 168 748, 152 708, 174 666 C 188 640, 200 622, 215 608 C 154 606, 90 604, 84 580 C 78 558, 118 542, 160 540 Z"
+                />
+                <circle cx="826" cy="460" r="41" fill="#fff" />
+                <g
+                  fill="none"
+                  stroke="var(--ink)"
+                  stroke-width="11"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M 160 540 C 166 476, 184 430, 210 395 C 242 342, 282 294, 325 265 C 386 232, 464 232, 525 265 C 568 294, 608 342, 640 395 C 666 430, 682 466, 690 500 C 730 448, 764 378, 836 380 C 906 382, 946 432, 944 478 C 942 528, 898 564, 824 568 C 764 572, 720 578, 675 595 Q 658 602, 640 610 C 644 686, 612 762, 534 772 C 470 780, 444 734, 472 682 C 484 658, 496 642, 510 628 Q 418 638, 325 626 C 320 688, 286 742, 220 746 C 168 748, 152 708, 174 666 C 188 640, 200 622, 215 608 C 154 606, 90 604, 84 580 C 78 558, 118 542, 160 540 Z"
+                  />
+                  <path
+                    d="M 160 540 Q 238 560, 315 568 Q 425 578, 535 564 Q 618 550, 690 500"
+                  />
+                  <path
+                    d="M 210 395 Q 275 372, 340 365 Q 425 356, 510 365 Q 575 372, 640 395"
+                  />
+                  <path d="M 325 265 Q 338 315, 340 365" />
+                  <path d="M 525 265 Q 512 315, 510 365" />
+                  <path d="M 340 365 Q 324 466, 315 568" />
+                  <path d="M 510 365 Q 526 465, 535 564" />
+                  <path d="M 690 500 Q 686 548, 675 595" />
+                  <path d="M 640 610 Q 575 624, 510 628" />
+                  <path d="M 325 626 Q 270 620, 215 608" />
+                  <circle cx="826" cy="460" r="41" />
+                  <circle cx="833" cy="458" r="14" />
+                  <path d="M 852 522 Q 890 540, 922 512" />
+                </g>
+              </symbol>
+              <symbol id="aquarium-octopus-color" viewBox="0 0 1024 1024">
+                <path
+                  fill="#ff7fa8"
+                  d="M 300 412 C 266 322, 278 190, 354 134 C 440 72, 584 72, 670 134 C 746 190, 758 322, 724 412 C 796 446, 850 442, 868 410 C 884 382, 924 390, 926 428 C 930 492, 868 544, 782 528 C 740 520, 714 504, 696 482 Q 684 496, 672 506 C 734 554, 788 606, 810 672 C 824 654, 864 664, 862 706 C 860 770, 792 800, 732 756 C 682 718, 646 636, 614 532 Q 603 536, 592 538 C 618 640, 624 736, 634 812 C 654 794, 692 810, 686 854 C 678 908, 608 924, 566 878 C 536 844, 538 712, 528 544 Q 512 546, 496 544 C 486 712, 488 844, 458 878 C 416 924, 346 908, 338 854 C 332 810, 370 794, 390 812 C 400 736, 406 640, 432 538 Q 421 536, 410 532 C 378 636, 342 718, 292 756 C 232 800, 164 770, 162 706 C 160 664, 200 654, 214 672 C 236 606, 290 554, 352 506 Q 340 496, 328 482 C 310 504, 284 520, 242 528 C 156 544, 94 492, 98 428 C 100 390, 140 382, 156 410 C 174 442, 228 446, 300 412 Z"
+                />
+                <path
+                  fill="url(#aquarium-crayon)"
+                  d="M 300 412 C 266 322, 278 190, 354 134 C 440 72, 584 72, 670 134 C 746 190, 758 322, 724 412 C 796 446, 850 442, 868 410 C 884 382, 924 390, 926 428 C 930 492, 868 544, 782 528 C 740 520, 714 504, 696 482 Q 684 496, 672 506 C 734 554, 788 606, 810 672 C 824 654, 864 664, 862 706 C 860 770, 792 800, 732 756 C 682 718, 646 636, 614 532 Q 603 536, 592 538 C 618 640, 624 736, 634 812 C 654 794, 692 810, 686 854 C 678 908, 608 924, 566 878 C 536 844, 538 712, 528 544 Q 512 546, 496 544 C 486 712, 488 844, 458 878 C 416 924, 346 908, 338 854 C 332 810, 370 794, 390 812 C 400 736, 406 640, 432 538 Q 421 536, 410 532 C 378 636, 342 718, 292 756 C 232 800, 164 770, 162 706 C 160 664, 200 654, 214 672 C 236 606, 290 554, 352 506 Q 340 496, 328 482 C 310 504, 284 520, 242 528 C 156 544, 94 492, 98 428 C 100 390, 140 382, 156 410 C 174 442, 228 446, 300 412 Z"
+                />
+                <circle cx="424" cy="310" r="42" fill="#fff" />
+                <circle cx="600" cy="310" r="42" fill="#fff" />
+                <g
+                  fill="none"
+                  stroke="var(--ink)"
+                  stroke-width="11"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M 300 412 C 266 322, 278 190, 354 134 C 440 72, 584 72, 670 134 C 746 190, 758 322, 724 412 C 796 446, 850 442, 868 410 C 884 382, 924 390, 926 428 C 930 492, 868 544, 782 528 C 740 520, 714 504, 696 482 Q 684 496, 672 506 C 734 554, 788 606, 810 672 C 824 654, 864 664, 862 706 C 860 770, 792 800, 732 756 C 682 718, 646 636, 614 532 Q 603 536, 592 538 C 618 640, 624 736, 634 812 C 654 794, 692 810, 686 854 C 678 908, 608 924, 566 878 C 536 844, 538 712, 528 544 Q 512 546, 496 544 C 486 712, 488 844, 458 878 C 416 924, 346 908, 338 854 C 332 810, 370 794, 390 812 C 400 736, 406 640, 432 538 Q 421 536, 410 532 C 378 636, 342 718, 292 756 C 232 800, 164 770, 162 706 C 160 664, 200 654, 214 672 C 236 606, 290 554, 352 506 Q 340 496, 328 482 C 310 504, 284 520, 242 528 C 156 544, 94 492, 98 428 C 100 390, 140 382, 156 410 C 174 442, 228 446, 300 412 Z"
+                  />
+                  <path d="M 724 412 Q 706 448, 696 482" />
+                  <path d="M 672 506 Q 644 522, 614 532" />
+                  <path d="M 592 538 Q 560 544, 528 544" />
+                  <path d="M 496 544 Q 464 544, 432 538" />
+                  <path d="M 410 532 Q 380 522, 352 506" />
+                  <path d="M 328 482 Q 318 448, 300 412" />
+                  <circle cx="424" cy="310" r="42" />
+                  <circle cx="430" cy="308" r="14" />
+                  <circle cx="600" cy="310" r="42" />
+                  <circle cx="594" cy="308" r="14" />
+                  <path d="M 464 398 Q 512 438, 560 398" />
+                  <path d="M 164 492 Q 178 476, 192 492" />
+                  <path d="M 224 496 Q 238 480, 252 496" />
+                  <path d="M 262 710 Q 278 696, 288 712" />
+                  <path d="M 304 662 Q 320 648, 330 664" />
+                  <path d="M 426 742 Q 442 752, 428 768" />
+                  <path d="M 432 674 Q 448 684, 434 700" />
+                  <path d="M 598 742 Q 582 752, 596 768" />
+                  <path d="M 592 674 Q 576 684, 590 700" />
+                  <path d="M 762 710 Q 746 696, 736 712" />
+                  <path d="M 720 662 Q 704 648, 694 664" />
+                  <path d="M 860 492 Q 846 476, 832 492" />
+                  <path d="M 800 496 Q 786 480, 772 496" />
+                </g>
+              </symbol>
+            </defs>
+            <g class="bob">
+              <use
+                href="#aquarium-clownfish-paper"
+                x="510"
+                y="-22"
+                width="580"
+                height="580"
+              />
+            </g>
+            <g clip-path="url(#aquarium-sea)">
+              <image
+                href="/themes/aquarium/backdrops/reef.webp"
+                x="0"
+                y="200"
+                width="1600"
+                height="560"
+                preserveAspectRatio="xMidYMax slice"
+              />
+              <g class="turtle">
+                <g class="drift">
+                  <use
+                    href="#aquarium-turtle-color"
+                    x="300"
+                    y="420"
+                    width="290"
+                    height="290"
+                  />
+                </g>
+              </g>
+              <g class="octopus">
+                <g class="drift" style="animation-delay: -4s">
+                  <use
+                    href="#aquarium-octopus-color"
+                    x="1170"
+                    y="350"
+                    width="290"
+                    height="290"
+                  />
+                </g>
+              </g>
+              <g class="bob">
+                <use
+                  href="#aquarium-clownfish-color"
+                  x="510"
+                  y="-22"
+                  width="580"
+                  height="580"
+                />
+              </g>
+            </g>
+            <path
+              d="M0 268Q100 236 200 262T400 262T600 262T800 262T1000 262T1200 262T1400 262T1600 262"
+              fill="none"
+              stroke="#fff"
+              stroke-width="7"
+              opacity=".85"
+            />
+          </svg>
+        </div>
+        <section class="wrap" id="aquarium-start">
+          <h3 class="steps-title">How to start</h3>
+          <ol class="steps">
+            <li>
+              <b>1</b>
+              <h4>Open the aquarium</h4>
+              <p>
+                On a TV, a projector or a laptop. A square code appears in the
+                corner.
+              </p>
+            </li>
+            <li>
+              <b>2</b>
+              <h4>Scan the code</h4>
+              <p>
+                Point the tablet’s camera at it. The coloring page opens, with
+                nothing to install.
+              </p>
+            </li>
+            <li>
+              <b>3</b>
+              <h4>Color and send</h4>
+              <p>
+                Pick one of 25 sea animals, color it, add a name if you like,
+                and send it off to swim.
+              </p>
+            </li>
+          </ol>
+        </section>
+        <section class="places">
+          <div class="wrap">
+            <h3>Eight places to swim</h3>
+            <p>Change the place at any time. The animals keep swimming.</p>
+          </div>
+          <div
+            class="strip"
+            role="region"
+            tabindex="0"
+            aria-label="The eight places"
+          >
+            <!-- Share the hero's in-flight reef request. Lazy loading this
+                 same URL separately makes WebKit fetch it twice. -->
+            <figure>
+              <img
+                class="place"
+                src="/themes/aquarium/backdrops/reef.webp"
+                alt=""
+              />
+              <figcaption>Coral reef</figcaption>
+            </figure>
+            <figure>
+              <img
+                class="place"
+                src="/themes/aquarium/backdrops/wreck.webp"
+                alt=""
+                loading="lazy"
+              />
+              <figcaption>Sunken ship</figcaption>
+            </figure>
+            <figure>
+              <img
+                class="place"
+                src="/themes/aquarium/backdrops/ice.webp"
+                alt=""
+                loading="lazy"
+              />
+              <figcaption>Icy sea</figcaption>
+            </figure>
+            <figure>
+              <img
+                class="place"
+                src="/themes/aquarium/backdrops/space.webp"
+                alt=""
+                loading="lazy"
+              />
+              <figcaption>Outer space</figcaption>
+            </figure>
+            <figure>
+              <img
+                class="place"
+                src="/themes/aquarium/backdrops/candy.webp"
+                alt=""
+                loading="lazy"
+              />
+              <figcaption>Candy sea</figcaption>
+            </figure>
+            <figure>
+              <img
+                class="place"
+                src="/themes/aquarium/backdrops/bowl.webp"
+                alt=""
+                loading="lazy"
+              />
+              <figcaption>Fish bowl</figcaption>
+            </figure>
+            <figure>
+              <img
+                class="place"
+                src="/themes/aquarium/backdrops/sunset.webp"
+                alt=""
+                loading="lazy"
+              />
+              <figcaption>Sunset</figcaption>
+            </figure>
+            <figure>
+              <div class="lagoon"></div>
+              <figcaption>Blue lagoon</figcaption>
+            </figure>
+          </div>
+        </section>
+      </section>
+      <section class="wrap grown">
+        <h2>For grown-ups</h2>
         <ul>
-          <li><a href="/color/">Color your fish</a></li>
-          <li><a href="/display/">Aquarium</a></li>
+          <li>
+            <h3>No account for children</h3>
+            <p>They scan and color. That’s all.</p>
+          </li>
+          <li>
+            <h3>Only people with the link</h3>
+            <p>
+              Everyone who has your code or link can see the drawings and add
+              new ones. Nobody else can find them.
+            </p>
+          </li>
+          <li>
+            <h3>Signing in is optional</h3>
+            <p>
+              A grown-up can sign in with Google to link the big screen to their
+              own account.
+            </p>
+          </li>
+          <li>
+            <h3>No advertising</h3>
+            <p>Living Canvas is a small family project.</p>
+          </li>
         </ul>
-      </nav>
+      </section>
     </main>
     <footer>
-      <small><a href="/privacy/">Privacy</a></small>
+      <div class="wrap">
+        <span>Living Canvas</span><a href="/privacy/">Privacy</a>
+      </div>
     </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
