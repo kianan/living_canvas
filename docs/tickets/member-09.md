@@ -5,7 +5,7 @@
 Read `docs/membership.md` first: design, safety rules and rules for every ticket.
 
 ## Scope
-- `/privacy/`, a plain page, linked from the first page and from "Account": what is stored (drawings, the names on them, the account's e-mail address and name from Google), where (Supabase, Vercel), for how long, who can see it (everyone who has
+- **The page is built in member-13; here it only gets the sentence about "Delete my data" and the link from "Account".** `/privacy/`, a plain page, linked from the first page and from "Account": what is stored (drawings, the names on them, the account's e-mail address and name from Google), where (Supabase, Vercel), for how long, who can see it (everyone who has
   the tank's link), visitor counting without cookies, no advertising, children need no account, how to have things deleted. Plain words, at most one screen and a half on a phone. The contact address is a placeholder that the user fills in.
 - Settings menu → Account → **"Delete my data"**: explains in one sentence what goes, then the word DELETE has to be typed. `DELETE /api/me` removes the drawings of all tanks the account owns, the tanks, and the member.
   - **The sign-in itself in `auth.users` stays,** because the user's other app may use it. The text says: "Your sign-in is kept, because it can also be used for another app of ours. Write to us to remove it."
