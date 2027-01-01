@@ -13,42 +13,14 @@ import type {
   Backdrop,
   DisplayLook,
   Drawing,
-  TemplateFacing,
   TemplateMeta,
   ThemeManifest,
 } from "../shared/types";
-import {
-  BODY_WAVE_SPATIAL_FREQ,
-  BODY_WAVE_Y_SCALE,
-  BODY_WAVE_Z_SCALE,
-  stepWavePhase,
-} from "./bodyWave";
 import { backdropCrop, backdropUrl } from "./backdrop";
 import { crowdScale, easeCrowdScale } from "./crowd";
 import { resolveDisplayLook } from "./look";
-import {
-  getMotionModule,
-  readMotionQuery,
-  resolveMotionKind,
-  stepMotionState,
-  type MotionKind,
-  type MotionPose,
-} from "./motions";
-import {
-  computeAlphaVerticalBounds,
-  createNameTagState,
-  stepNameTags,
-  type AlphaVerticalBounds,
-  type NameTagEnvironment,
-  type NameTagInput,
-  type NameTagPlacement,
-  type NameTagState,
-} from "./nameTag";
-import {
-  NameTagTexturePool,
-  type NameTagTextureAsset,
-} from "./nameTagTexture";
-import { buildPuffyShape, PUFFY_DEFAULT_GRID_WIDTH } from "./puffyShape";
+import { readMotionQuery, resolveMotionKind, type MotionKind } from "./motions";
+import { computeAlphaVerticalBounds } from "./nameTag";
 import {
   createQualityState,
   getQualitySettings,
@@ -69,36 +41,20 @@ import {
   stepPlanOverflow,
   type ReleaseState,
 } from "./release";
-import {
-  createSplashSpec,
-  evaluateSplash,
-  stepSplashAge,
-  type SplashOrigin,
-  type SplashSpec,
-} from "./splash";
 import { createScreenRateState, stepScreenRate } from "./screenRate";
 import { FrameWindow, isStatsEnabled, StatsOverlay } from "./stats";
-import { scaleImageForTexture, type TextureImageSource } from "./textureScale";
+import { scaleImageForTexture } from "./textureScale";
 import {
-  computeShowPlacement,
   createStagecraft,
   enqueueArrival,
-  evaluateStagePose,
   nearestExitDirection,
   setStagecraftReducedMotion,
-  SHOW_MIN_Z,
-  SHOW_PREFERRED_Z,
-  SHOW_SCALE,
   startLeaving,
   stepStagecraft,
   triggerNewTank,
   type ArrivalKind,
   type ScreenRect,
-  type ShowPlacement,
   type StagecraftState,
-  type StageItem,
-  type StagePhase,
-  type StagePoseSnapshot,
 } from "./stagecraft";
 import type { SwimBounds, SwimHeading } from "./swimmer";
 import {
@@ -106,24 +62,62 @@ import {
   createTankAnimal,
   getTankBoundsAtDepth,
   getTankMotionAreaAtDepth,
-  isGiantBaseSize,
   stepTankAnimals,
-  TANK_REDUCED_MOTION_SPEED_SCALE,
   type TankAnimalState,
   type TankEnvironment,
 } from "./tankMotion";
-import {
-  computeTurnAngle,
-  smoothstep,
-  stepTurningSwimmer,
-  turnSpeedFactor,
-  type TurningSwimmerState,
-} from "./turn";
 import {
   FLOOR_MAX_HEIGHT_FRACTION,
   WaterScenery,
   type WaterViewport,
 } from "./water";
+import {
+  MAX_DT_SECONDS,
+  MAX_TRACKED_FRAME_INTERVAL_MS,
+  CAMERA_FOV,
+  CAMERA_NEAR,
+  CAMERA_FAR,
+  CAMERA_Z,
+  MIN_DEPTH_Z,
+  MAX_DEPTH_Z,
+  FOG_NEAR,
+  FOG_FAR,
+  VIEWPORT_MARGIN,
+  MIN_SPEED,
+  MAX_SPEED,
+  MIN_BOB_AMPLITUDE,
+  MAX_BOB_AMPLITUDE,
+  MIN_BOB_FREQUENCY,
+  MAX_BOB_FREQUENCY,
+  REDUCED_MOTION_SPEED_SCALE,
+  FRAME_TIME_WINDOW,
+} from "./scene/constants";
+import { type BodyWaveUniforms, type FishEntry } from "./scene/fishEntry";
+import { type LoadedImage, loadImage } from "./scene/loadImage";
+import {
+  computePlaneSize,
+  createFishTexture,
+  extractAlphaGrid,
+  buildFishRenderables,
+  changeFishLook,
+  updateActiveWave,
+  updateLeavingWave,
+} from "./scene/fishLook";
+import {
+  poseRotationY,
+  applyActiveStagePose,
+  applyLeavingStagePose,
+  stepFadingSwimmer,
+  stepFadingMotion,
+  setLeavePose,
+} from "./scene/stagePoses";
+import { updateRenderOrder } from "./scene/renderOrder";
+import { SplashLayer } from "./scene/splashLayer";
+import { NameTagLayer } from "./scene/nameTagLayer";
+import {
+  releaseLostContextResources,
+  rebuildAfterContextRestore,
+} from "./scene/contextRecovery";
 
 export const WEBGL_FALLBACK_MESSAGE = "This screen can't show the aquarium";
 
@@ -131,586 +125,6 @@ export interface DisplaySceneOptions {
   readonly stayDurationMs?: number | null;
   readonly onCountChange?: () => void;
   readonly onAnimalReleased?: (ids: readonly string[]) => void;
-}
-
-const MAX_DT_SECONDS = 0.1;
-const MAX_TRACKED_FRAME_INTERVAL_MS = 2_000;
-
-const CAMERA_FOV = 50;
-const CAMERA_NEAR = 0.1;
-const CAMERA_FAR = 100;
-const CAMERA_Z = 10;
-
-const MIN_DEPTH_Z = -6;
-const MAX_DEPTH_Z = 2;
-
-const FOG_NEAR = 10;
-const FOG_FAR = 32;
-
-// World-unit long side for a baseSize=1 fish (~16% of 16:9 viewport width at middle depth z=-2).
-const FISH_BASE_SIZE = 3.2;
-const PLANE_WIDTH_SEGMENTS = 24;
-const VIEWPORT_MARGIN = 0.15;
-
-const MIN_SPEED = 0.9;
-const MAX_SPEED = 2.2;
-const MIN_BOB_AMPLITUDE = 0.12;
-const MAX_BOB_AMPLITUDE = 0.3;
-const MIN_BOB_FREQUENCY = 1.2;
-const MAX_BOB_FREQUENCY = 2.4;
-
-const REDUCED_MOTION_SPEED_SCALE = TANK_REDUCED_MOTION_SPEED_SCALE;
-const FRAME_TIME_WINDOW = 60;
-const BODY_WAVE_PROGRAM_CACHE_KEY = "fish-body-wave-v3";
-const PUFFY_BODY_WAVE_PROGRAM_CACHE_KEY = "fish-puffy-body-wave-v3";
-const QR_CLEARANCE_MARGIN_PX = 24;
-const SPLASH_RENDER_ORDER = 500;
-const ARRIVING_RENDER_ORDER = 900;
-const SHOWING_RENDER_ORDER = 1000;
-
-interface SplashInstance {
-  readonly spec: SplashSpec;
-  age: number;
-  readonly group: THREE.Group;
-  readonly ringGeo: THREE.RingGeometry;
-  readonly dropGeo: THREE.CircleGeometry;
-  readonly bubbleGeo: THREE.RingGeometry;
-  readonly ringMeshes: readonly THREE.Mesh<
-    THREE.RingGeometry,
-    THREE.MeshBasicMaterial
-  >[];
-  readonly dropMeshes: readonly THREE.Mesh<
-    THREE.CircleGeometry,
-    THREE.MeshBasicMaterial
-  >[];
-  readonly bubbleMeshes: readonly THREE.Mesh<
-    THREE.RingGeometry,
-    THREE.MeshBasicMaterial
-  >[];
-}
-
-interface BodyWaveUniforms {
-  readonly uWavePhase: { value: number };
-  readonly uBend: { value: number };
-  readonly uWidth: { value: number };
-  readonly uHeight: { value: number };
-  readonly uNoseDir: { value: number };
-  readonly uSwimAxisY: { value: number };
-  readonly uAnchorBottom: { value: number };
-}
-
-interface AlphaGrid {
-  readonly alpha: Uint8Array;
-  readonly alphaWidth: number;
-  readonly alphaHeight: number;
-}
-
-interface SavedFishVisualState {
-  readonly visible: boolean;
-  readonly opacity: number;
-  readonly depthTest: boolean;
-  readonly position: THREE.Vector3;
-  readonly rotation: THREE.Euler;
-  readonly scale: THREE.Vector3;
-}
-
-interface FishEntry {
-  readonly id: string;
-  readonly instanceId: number;
-  readonly addedOrder: number;
-  readonly name: string | null;
-  readonly width: number;
-  readonly height: number;
-  readonly baseSize: number;
-  readonly bend: number;
-  fitScale: number;
-  readonly facing: TemplateFacing;
-  readonly swimAxis: "x" | "y";
-  readonly motionKind: MotionKind;
-  readonly noseDir: SwimHeading;
-  readonly alphaGrid: AlphaGrid;
-  readonly shapeBounds: AlphaVerticalBounds;
-  readonly textureSource: TextureImageSource;
-  geometry: THREE.BufferGeometry;
-  material: THREE.MeshBasicMaterial;
-  isPuffyMaterial: boolean;
-  isPuffyFading: boolean;
-  texture: THREE.Texture;
-  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-  tagAsset: NameTagTextureAsset | null;
-  tagMaterial: THREE.MeshBasicMaterial | null;
-  tagMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null;
-  tagReleased: boolean;
-  tagPlacement: NameTagPlacement | null;
-  gpuDisposed: boolean;
-  savedVisualState: SavedFishVisualState | null;
-  readonly waveUniforms: BodyWaveUniforms;
-  wavePhase: number;
-  tankAnimal: TankAnimalState;
-  swimmer: TurningSwimmerState;
-  renderX: number;
-  renderY: number;
-  renderZ: number;
-  renderScale: number;
-  renderStageScale: number;
-  renderSquashY: number;
-  renderRotationY: number;
-  renderTilt: number;
-  renderTurn: number;
-  stageVisible: boolean;
-  stageOpacity: number;
-  phase: StagePhase;
-  showTarget: ShowPlacement | null;
-  joinFrom: StagePoseSnapshot | null;
-  leaveStart: StagePoseSnapshot | null;
-  leaveTargetX: number;
-  exitDirection: 1 | -1;
-}
-
-function createNameTagMaterial(
-  texture: THREE.CanvasTexture,
-): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({
-    map: texture,
-    transparent: true,
-    depthWrite: false,
-    depthTest: true,
-    fog: false,
-    side: THREE.FrontSide,
-  });
-}
-
-function computePlaneSize(
-  naturalWidth: number,
-  naturalHeight: number,
-  baseSize: number,
-): { width: number; height: number } {
-  const aspect =
-    naturalWidth > 0 && naturalHeight > 0 ? naturalWidth / naturalHeight : 1;
-  const safeBaseSize =
-    Number.isFinite(baseSize) && baseSize > 0 ? baseSize : 1;
-  const extent = FISH_BASE_SIZE * safeBaseSize;
-
-  if (aspect >= 1) {
-    return { width: extent, height: extent / aspect };
-  }
-  return { width: extent * aspect, height: extent };
-}
-
-function clampUnit(value: number): number {
-  if (value < -1) {
-    return -1;
-  }
-  if (value > 1) {
-    return 1;
-  }
-  return value;
-}
-
-function poseRotationY(
-  pose: Readonly<MotionPose>,
-  facing: TemplateFacing,
-): number {
-  if (facing === "front") {
-    return 0;
-  }
-  const signed = facing === "left" ? -pose.turn : pose.turn;
-  const angle = Math.acos(clampUnit(signed));
-  return angle === 0 ? 0 : angle;
-}
-
-function exitRotationY(
-  exitDirection: 1 | -1,
-  noseDir: SwimHeading,
-  facing: TemplateFacing,
-  motionKind: MotionKind,
-): number {
-  if (facing === "front" || motionKind === "walk" || motionKind === "sway") {
-    return 0;
-  }
-  const effectiveHeading = (exitDirection * noseDir) as SwimHeading;
-  return computeTurnAngle(effectiveHeading, 1);
-}
-
-function turnFromRotationY(
-  rotationY: number,
-  noseDir: SwimHeading,
-  facing: TemplateFacing,
-): number {
-  if (facing === "front") {
-    return 1;
-  }
-  const raw = Math.cos(rotationY) * noseDir;
-  if (Math.abs(raw) < 1e-12) {
-    return 0;
-  }
-  return Math.max(-1, Math.min(1, raw));
-}
-
-function createBodyWaveMaterial(
-  texture: THREE.Texture,
-  uniforms: BodyWaveUniforms,
-): THREE.MeshBasicMaterial {
-  const material = new THREE.MeshBasicMaterial({
-    map: texture,
-    transparent: true,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-
-  material.customProgramCacheKey = () => BODY_WAVE_PROGRAM_CACHE_KEY;
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uWavePhase = uniforms.uWavePhase;
-    shader.uniforms.uBend = uniforms.uBend;
-    shader.uniforms.uWidth = uniforms.uWidth;
-    shader.uniforms.uHeight = uniforms.uHeight;
-    shader.uniforms.uNoseDir = uniforms.uNoseDir;
-    shader.uniforms.uSwimAxisY = uniforms.uSwimAxisY;
-    shader.uniforms.uAnchorBottom = uniforms.uAnchorBottom;
-
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-uniform float uWavePhase;
-uniform float uBend;
-uniform float uWidth;
-uniform float uHeight;
-uniform float uNoseDir;
-uniform float uSwimAxisY;
-uniform float uAnchorBottom;`,
-      )
-      .replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-float lcBodySX = clamp(0.5 - uNoseDir * (position.x / max(uWidth, 0.0001)), 0.0, 1.0);
-float lcBodySYTop = clamp(0.5 - (position.y / max(uHeight, 0.0001)), 0.0, 1.0);
-float lcBodySYBottom = clamp(0.5 + (position.y / max(uHeight, 0.0001)), 0.0, 1.0);
-float lcBodySY = mix(lcBodySYTop, lcBodySYBottom, uAnchorBottom);
-float lcBodyS = mix(lcBodySX, lcBodySY, uSwimAxisY);
-float lcWaveOffset = uBend * lcBodyS * lcBodyS * sin(uWavePhase - ${BODY_WAVE_SPATIAL_FREQ.toFixed(6)} * lcBodyS);
-float lcRefSpan = mix(uWidth, uHeight, uSwimAxisY);
-transformed.z += lcWaveOffset * lcRefSpan * ${BODY_WAVE_Z_SCALE.toFixed(6)};
-transformed.y += lcWaveOffset * uHeight * ${BODY_WAVE_Y_SCALE.toFixed(6)} * (1.0 - uSwimAxisY);
-transformed.x += lcWaveOffset * uWidth * ${BODY_WAVE_Y_SCALE.toFixed(6)} * uSwimAxisY;`,
-      );
-  };
-
-  return material;
-}
-
-function createPuffyBodyWaveMaterial(
-  texture: THREE.Texture,
-  uniforms: BodyWaveUniforms,
-): THREE.MeshBasicMaterial {
-  const material = new THREE.MeshBasicMaterial({
-    map: texture,
-    transparent: false,
-    alphaTest: 0.5,
-    alphaToCoverage: true,
-    side: THREE.FrontSide,
-    depthWrite: true,
-  });
-
-  material.customProgramCacheKey = () => PUFFY_BODY_WAVE_PROGRAM_CACHE_KEY;
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uWavePhase = uniforms.uWavePhase;
-    shader.uniforms.uBend = uniforms.uBend;
-    shader.uniforms.uWidth = uniforms.uWidth;
-    shader.uniforms.uHeight = uniforms.uHeight;
-    shader.uniforms.uNoseDir = uniforms.uNoseDir;
-    shader.uniforms.uSwimAxisY = uniforms.uSwimAxisY;
-    shader.uniforms.uAnchorBottom = uniforms.uAnchorBottom;
-
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-uniform float uWavePhase;
-uniform float uBend;
-uniform float uWidth;
-uniform float uHeight;
-uniform float uNoseDir;
-uniform float uSwimAxisY;
-uniform float uAnchorBottom;
-varying vec3 vLcWorldNormal;`,
-      )
-      .replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-float lcBodySX = clamp(0.5 - uNoseDir * (position.x / max(uWidth, 0.0001)), 0.0, 1.0);
-float lcBodySYTop = clamp(0.5 - (position.y / max(uHeight, 0.0001)), 0.0, 1.0);
-float lcBodySYBottom = clamp(0.5 + (position.y / max(uHeight, 0.0001)), 0.0, 1.0);
-float lcBodySY = mix(lcBodySYTop, lcBodySYBottom, uAnchorBottom);
-float lcBodyS = mix(lcBodySX, lcBodySY, uSwimAxisY);
-float lcWaveOffset = uBend * lcBodyS * lcBodyS * sin(uWavePhase - ${BODY_WAVE_SPATIAL_FREQ.toFixed(6)} * lcBodyS);
-float lcRefSpan = mix(uWidth, uHeight, uSwimAxisY);
-transformed.z += lcWaveOffset * lcRefSpan * ${BODY_WAVE_Z_SCALE.toFixed(6)};
-transformed.y += lcWaveOffset * uHeight * ${BODY_WAVE_Y_SCALE.toFixed(6)} * (1.0 - uSwimAxisY);
-transformed.x += lcWaveOffset * uWidth * ${BODY_WAVE_Y_SCALE.toFixed(6)} * uSwimAxisY;
-vLcWorldNormal = normalize(mat3(modelMatrix) * normal);`,
-      );
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-varying vec3 vLcWorldNormal;`,
-      )
-      .replace(
-        "#include <map_fragment>",
-        `#include <map_fragment>
-float lcNormLen = length(vLcWorldNormal);
-vec3 lcNormal = lcNormLen > 0.0001 ? vLcWorldNormal / lcNormLen : vec3(0.0, 0.0, 1.0);
-vec3 lcLightDir = normalize(vec3(0.12, 0.72, 0.68));
-float lcWrap = clamp(dot(lcNormal, lcLightDir) * 0.5 + 0.5, 0.0, 1.0);
-float lcCurve = lcWrap * (0.82 + 0.18 * lcWrap);
-float lcShade = mix(0.60, 1.0, lcCurve);
-diffuseColor.rgb *= lcShade;`,
-      );
-  };
-
-  return material;
-}
-
-function createPuffyGeometry(
-  alphaGrid: AlphaGrid,
-  width: number,
-  height: number,
-): { geometry: THREE.BufferGeometry; isFlatFallback: boolean } {
-  const shape = buildPuffyShape({
-    alpha: alphaGrid.alpha,
-    alphaWidth: alphaGrid.alphaWidth,
-    alphaHeight: alphaGrid.alphaHeight,
-    width,
-    height,
-  });
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute(
-    "position",
-    new THREE.BufferAttribute(shape.positions, 3),
-  );
-  geometry.setAttribute("normal", new THREE.BufferAttribute(shape.normals, 3));
-  geometry.setAttribute("uv", new THREE.BufferAttribute(shape.uvs, 2));
-  geometry.setIndex(new THREE.BufferAttribute(shape.indices, 1));
-  geometry.computeBoundingSphere();
-
-  return { geometry, isFlatFallback: shape.isFlatFallback };
-}
-
-function createFishTexture(source: TextureImageSource): THREE.Texture {
-  const texture = new THREE.Texture(source);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.generateMipmaps = true;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
-  texture.needsUpdate = true;
-  return texture;
-}
-
-function extractAlphaGrid(
-  source: TextureImageSource,
-  width: number,
-  height: number,
-  maxDim: number = PUFFY_DEFAULT_GRID_WIDTH,
-): AlphaGrid {
-  if (width < 2 || height < 2) {
-    return { alpha: new Uint8Array(0), alphaWidth: width, alphaHeight: height };
-  }
-
-  let targetWidth = width;
-  let targetHeight = height;
-  if (targetWidth > maxDim || targetHeight > maxDim) {
-    const scale = maxDim / Math.max(targetWidth, targetHeight);
-    targetWidth = Math.max(2, Math.round(targetWidth * scale));
-    targetHeight = Math.max(2, Math.round(targetHeight * scale));
-  }
-
-  const canvas = document.createElement("canvas");
-  canvas.width = targetWidth;
-  canvas.height = targetHeight;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) {
-    return { alpha: new Uint8Array(0), alphaWidth: 0, alphaHeight: 0 };
-  }
-
-  ctx.clearRect(0, 0, targetWidth, targetHeight);
-  ctx.drawImage(source, 0, 0, targetWidth, targetHeight);
-
-  let data: Uint8ClampedArray;
-  try {
-    data = ctx.getImageData(0, 0, targetWidth, targetHeight).data;
-  } catch {
-    return { alpha: new Uint8Array(0), alphaWidth: 0, alphaHeight: 0 };
-  }
-
-  const alpha = new Uint8Array(targetWidth * targetHeight);
-  for (let i = 0; i < alpha.length; i += 1) {
-    alpha[i] = data[i * 4 + 3];
-  }
-
-  return { alpha, alphaWidth: targetWidth, alphaHeight: targetHeight };
-}
-
-interface LoadedImage {
-  readonly source: TextureImageSource;
-  readonly width: number;
-  readonly height: number;
-}
-
-const ALLOWED_IMAGE_PROTOCOLS = new Set(["http:", "https:", "data:", "blob:"]);
-
-function parseDataUrlToBlob(url: string): Blob {
-  const commaIndex = url.indexOf(",");
-  if (commaIndex === -1) {
-    throw new Error("Malformed data URL: missing comma");
-  }
-
-  const header = url.slice(5, commaIndex);
-  const payload = url.slice(commaIndex + 1);
-  const parts = header
-    .split(";")
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0);
-
-  const isBase64 =
-    parts.length > 0 && parts[parts.length - 1].toLowerCase() === "base64";
-  const mediaParts = isBase64 ? parts.slice(0, -1) : parts;
-  const rawMime =
-    mediaParts.length > 0 && !mediaParts[0].includes("=")
-      ? mediaParts[0].toLowerCase()
-      : "";
-  const mimeType = rawMime || "text/plain";
-
-  if (isBase64) {
-    const percentDecoded = payload.includes("%")
-      ? decodeURIComponent(payload)
-      : payload;
-    const normalized = percentDecoded.replace(/[\t\n\f\r ]+/g, "");
-    const binary = atob(normalized);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return new Blob([bytes], { type: mimeType });
-  }
-
-  return new Blob([decodeURIComponent(payload)], { type: mimeType });
-}
-
-function loadImageElement(
-  src: string,
-  crossOrigin?: "anonymous",
-): Promise<LoadedImage> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    if (crossOrigin) {
-      img.crossOrigin = crossOrigin;
-    }
-    img.onload = () => {
-      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-        resolve({
-          source: img,
-          width: img.naturalWidth,
-          height: img.naturalHeight,
-        });
-      } else {
-        reject(new Error(`Image has invalid dimensions: ${src}`));
-      }
-    };
-    img.onerror = () => {
-      reject(new Error(`Failed to load image: ${src}`));
-    };
-
-    try {
-      img.src = src;
-    } catch (error) {
-      reject(error instanceof Error ? error : new Error(String(error)));
-    }
-  });
-}
-
-async function loadImageFromBlob(blob: Blob): Promise<LoadedImage> {
-  if (blob.size === 0) {
-    throw new Error("Empty image data");
-  }
-
-  if (
-    blob.type !== "image/svg+xml" &&
-    typeof createImageBitmap === "function"
-  ) {
-    const bitmap = await createImageBitmap(blob);
-    try {
-      if (bitmap.width <= 0 || bitmap.height <= 0) {
-        throw new Error("Decoded image has invalid dimensions");
-      }
-      const canvas = document.createElement("canvas");
-      canvas.width = bitmap.width;
-      canvas.height = bitmap.height;
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        ctx.drawImage(bitmap, 0, 0);
-        return {
-          source: canvas,
-          width: canvas.width,
-          height: canvas.height,
-        };
-      }
-    } finally {
-      bitmap.close();
-    }
-  }
-
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    const loaded = await loadImageElement(objectUrl);
-    if (
-      loaded.source instanceof HTMLImageElement &&
-      typeof loaded.source.decode === "function"
-    ) {
-      try {
-        await loaded.source.decode();
-      } catch {
-        // Ignore decode() rejections once onload has confirmed valid dimensions.
-      }
-    }
-    return loaded;
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
-
-async function loadImage(url: string): Promise<LoadedImage> {
-  const trimmed = url.trim();
-  if (!trimmed) {
-    throw new Error("Empty image URL");
-  }
-
-  if (/^data:/i.test(trimmed)) {
-    const blob = parseDataUrlToBlob(trimmed);
-    return loadImageFromBlob(blob);
-  }
-
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed, window.location.href);
-  } catch {
-    throw new Error(`Invalid image URL: ${trimmed}`);
-  }
-
-  if (!ALLOWED_IMAGE_PROTOCOLS.has(parsed.protocol)) {
-    throw new Error(`Unsupported image URL protocol: ${parsed.protocol}`);
-  }
-
-  const crossOrigin =
-    parsed.protocol === "http:" || parsed.protocol === "https:"
-      ? "anonymous"
-      : undefined;
-
-  return loadImageElement(parsed.href, crossOrigin);
 }
 
 function createGradientBackground(
@@ -777,12 +191,11 @@ export class DisplayScene {
   private readonly activeByInstanceId = new Map<number, FishEntry>();
   private readonly leavingEntries: FishEntry[] = [];
   private readonly leavingByInstanceId = new Map<number, FishEntry>();
-  private readonly splashes: SplashInstance[] = [];
+  private readonly splashLayer: SplashLayer;
   private readonly loadingIds = new Set<string>();
   private readonly frameSamples = new Float64Array(FRAME_TIME_WINDOW);
-  private readonly nameTagPool = new NameTagTexturePool();
+  private readonly nameTagLayer: NameTagLayer;
 
-  private nameTagState: NameTagState = createNameTagState();
   private stagecraft: StagecraftState;
   private releaseState: ReleaseState = createReleaseState();
   private stayDurationMs: number | null;
@@ -868,6 +281,11 @@ export class DisplayScene {
     this.camera.lookAt(0, 0, 0);
     this.camera.updateMatrixWorld();
 
+    this.splashLayer = new SplashLayer(this.scene, this.camera);
+    this.nameTagLayer = new NameTagLayer(
+      this.scene, this.camera, this.fishEntries, this.leavingEntries,
+      () => this.getQrRect(),
+    );
     this.waterScenery = this.buildBackdrop();
 
     container.prepend(this.renderer.domElement);
@@ -1068,24 +486,9 @@ export class DisplayScene {
       alphaGrid.alphaHeight,
     );
     const cleanedName = cleanName(drawing.name) ?? null;
-    let tagAsset: NameTagTextureAsset | null = null;
-    let tagMaterial: THREE.MeshBasicMaterial | null = null;
-    let tagMesh: THREE.Mesh<
-      THREE.PlaneGeometry,
-      THREE.MeshBasicMaterial
-    > | null = null;
+    const { tagAsset, tagMaterial, tagMesh } = this.nameTagLayer.create(cleanedName, this.contextLost);
 
-    if (cleanedName !== null) {
-      tagAsset = this.nameTagPool.acquire(cleanedName);
-      const tagGeo = this.nameTagPool.getGeometry();
-      if (!this.contextLost && tagAsset.texture && tagGeo) {
-        tagMaterial = createNameTagMaterial(tagAsset.texture);
-        tagMesh = new THREE.Mesh(tagGeo, tagMaterial);
-        tagMesh.visible = false;
-      }
-    }
-
-    const { geometry, material, isPuffyMaterial } = this.buildFishRenderables(
+    const { geometry, material, isPuffyMaterial } = buildFishRenderables(
       this.currentLook,
       alphaGrid,
       width,
@@ -1190,7 +593,7 @@ export class DisplayScene {
       stageItem.phase === "arriving" || stageItem.phase === "showing"
         ? this.getQrRect()
         : null;
-    this.applyActiveStagePose(entry, stageItem, qrRect, 0);
+    applyActiveStagePose(this.camera, this.crowd, this.reducedMotion, entry, stageItem, qrRect, 0);
 
     this.scene.add(mesh);
     if (tagMesh) {
@@ -1210,26 +613,14 @@ export class DisplayScene {
     );
 
     if (enqueued.launchedSplash) {
-      const showTarget = this.computeEntryShowPlacement(entry, qrRect);
-      this.spawnSplash({
-        x: showTarget.x,
-        surfaceY: showTarget.surfaceY,
-        z: showTarget.z,
-        scale: Math.max(
-          0.8,
-          Math.min(
-            1.3,
-            (entry.width * this.crowd * entry.fitScale) / FISH_BASE_SIZE,
-          ),
-        ),
-      });
+      this.splashLayer.spawnForEntry(entry, qrRect, this.crowd, this.reducedMotion, this.disposed);
     }
 
     if (this.planMax === null) this.evictExcessFish();
     else this.stepReleases();
     this.onCountChange?.();
-    this.updateNameTags(0);
-    this.updateRenderOrder();
+    this.nameTagLayer.updateNameTags(0, this.crowd, this.reducedMotion);
+    updateRenderOrder(this.fishEntries, this.leavingEntries);
     this.updateStatsOverlay(performance.now(), true);
   }
 
@@ -1253,8 +644,8 @@ export class DisplayScene {
       this.disposeFishEntry(entry);
     }
 
-    this.nameTagState = createNameTagState();
-    this.clearSplashes();
+    this.nameTagLayer.reset();
+    this.splashLayer.clear();
     this.updateStatsOverlay(performance.now(), true);
   }
 
@@ -1293,28 +684,14 @@ export class DisplayScene {
         this.disposeFishEntry(entry);
       } else {
         const exitDir = exitDirs.get(entry.instanceId) ?? 1;
-        entry.phase = "leaving";
-        entry.exitDirection = exitDir;
-        entry.leaveStart = {
-          x: entry.renderX,
-          y: entry.renderY,
-          z: entry.renderZ,
-          scale: entry.renderStageScale,
-          rotationY: entry.renderRotationY,
-        };
-        entry.leaveTargetX = this.computeLeaveTargetX(
-          entry.renderZ,
-          entry.width * entry.fitScale,
-          this.crowd,
-          exitDir,
-        );
+        setLeavePose(entry, exitDir, this.camera, this.crowd);
         this.leavingEntries.push(entry);
         this.leavingByInstanceId.set(entry.instanceId, entry);
       }
     }
 
-    this.updateNameTags(0);
-    this.updateRenderOrder();
+    this.nameTagLayer.updateNameTags(0, this.crowd, this.reducedMotion);
+    updateRenderOrder(this.fishEntries, this.leavingEntries);
     this.updateStatsOverlay(performance.now(), true);
   }
 
@@ -1346,7 +723,7 @@ export class DisplayScene {
     this.qrRectDirty = true;
     this.qrRectAgeSeconds = 0;
     if (!this.disposed) {
-      this.updateNameTags(0);
+      this.nameTagLayer.updateNameTags(0, this.crowd, this.reducedMotion);
       if (!this.contextLost) {
         this.renderer.render(this.scene, this.camera);
       }
@@ -1444,33 +821,11 @@ export class DisplayScene {
     }
     const allEntries = [...this.fishEntries, ...this.leavingEntries];
     for (const entry of allEntries) {
-      const prevGeometry = entry.geometry;
-      const prevMaterial = entry.material;
-      const prevOpacity = prevMaterial.opacity;
-      const prevDepthTest = prevMaterial.depthTest;
-      const { geometry, material, isPuffyMaterial } = this.buildFishRenderables(
-        nextLook,
-        entry.alphaGrid,
-        entry.width,
-        entry.height,
-        entry.swimAxis,
-        entry.texture,
-        entry.waveUniforms,
-      );
-      entry.geometry = geometry;
-      entry.material = material;
-      entry.isPuffyMaterial = isPuffyMaterial;
-      entry.isPuffyFading = false;
-      entry.mesh.geometry = geometry;
-      entry.mesh.material = material;
-      material.depthTest = prevDepthTest;
-      this.applyMaterialOpacity(entry, prevOpacity);
-      prevGeometry.dispose();
-      prevMaterial.dispose();
+      changeFishLook(entry, nextLook);
     }
 
-    this.updateNameTags(0);
-    this.updateRenderOrder();
+    this.nameTagLayer.updateNameTags(0, this.crowd, this.reducedMotion);
+    updateRenderOrder(this.fishEntries, this.leavingEntries);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -1581,7 +936,7 @@ export class DisplayScene {
     this.statsOverlay?.dispose();
     this.frameWindow.clear();
     this.clear();
-    this.nameTagPool.disposeAll();
+    this.nameTagLayer.disposeAll();
     this.waterScenery.dispose();
     this.cancelImage();
     this.picture = null;
@@ -1605,65 +960,6 @@ export class DisplayScene {
         }
       },
     );
-  }
-
-  private buildFishRenderables(
-    look: DisplayLook,
-    alphaGrid: AlphaGrid,
-    width: number,
-    height: number,
-    swimAxis: "x" | "y",
-    texture: THREE.Texture,
-    waveUniforms: BodyWaveUniforms,
-  ): {
-    geometry: THREE.BufferGeometry;
-    material: THREE.MeshBasicMaterial;
-    isPuffyMaterial: boolean;
-  } {
-    if (look === "puffy") {
-      const { geometry, isFlatFallback } = createPuffyGeometry(
-        alphaGrid,
-        width,
-        height,
-      );
-      const material = isFlatFallback
-        ? createBodyWaveMaterial(texture, waveUniforms)
-        : createPuffyBodyWaveMaterial(texture, waveUniforms);
-      return { geometry, material, isPuffyMaterial: !isFlatFallback };
-    }
-
-    const widthSegments = swimAxis === "y" ? 1 : PLANE_WIDTH_SEGMENTS;
-    const heightSegments = swimAxis === "y" ? PLANE_WIDTH_SEGMENTS : 1;
-    const geometry = new THREE.PlaneGeometry(
-      width,
-      height,
-      widthSegments,
-      heightSegments,
-    );
-    const material = createBodyWaveMaterial(texture, waveUniforms);
-    return { geometry, material, isPuffyMaterial: false };
-  }
-
-  private applyMaterialOpacity(entry: FishEntry, opacity: number): void {
-    const clamped = Math.max(0, Math.min(1, opacity));
-    entry.material.opacity = clamped;
-
-    if (entry.isPuffyMaterial) {
-      const shouldFade = clamped > 0.001 && clamped < 0.999;
-      if (shouldFade !== entry.isPuffyFading) {
-        entry.isPuffyFading = shouldFade;
-        if (shouldFade) {
-          entry.material.transparent = true;
-          entry.material.alphaTest = 0;
-          entry.material.depthWrite = false;
-        } else {
-          entry.material.transparent = false;
-          entry.material.alphaTest = 0.5;
-          entry.material.depthWrite = true;
-        }
-        entry.material.needsUpdate = true;
-      }
-    }
   }
 
   private getQrRect(): ScreenRect | null {
@@ -1705,418 +1001,6 @@ export class DisplayScene {
     return this.cachedQrRect;
   }
 
-  private easeShowPlacement(
-    current: Readonly<ShowPlacement>,
-    target: Readonly<ShowPlacement>,
-    dt: number,
-  ): ShowPlacement {
-    if (dt <= 0) {
-      return target;
-    }
-    const factor = 1 - Math.exp(-dt / 0.14);
-    const blend = (a: number, b: number): number => {
-      const next = a + (b - a) * factor;
-      return Math.abs(next - b) < 1e-4 ? b : next;
-    };
-    return {
-      x: blend(current.x, target.x),
-      y: blend(current.y, target.y),
-      z: blend(current.z, target.z),
-      surfaceY: blend(current.surfaceY, target.surfaceY),
-      screenX: blend(current.screenX, target.screenX),
-      screenY: blend(current.screenY, target.screenY),
-      screenWidth: blend(current.screenWidth, target.screenWidth),
-      screenHeight: blend(current.screenHeight, target.screenHeight),
-    };
-  }
-
-  private computeEntryShowPlacement(
-    entry: FishEntry,
-    qrRect: Readonly<ScreenRect> | null,
-  ): ShowPlacement {
-    return computeShowPlacement({
-      viewportWidth: Math.max(1, window.innerWidth),
-      viewportHeight: Math.max(1, window.innerHeight),
-      cameraZ: this.camera.position.z,
-      cameraFovDeg: this.camera.fov,
-      fishWidth: entry.width * this.crowd * entry.fitScale,
-      fishHeight: entry.height * this.crowd * entry.fitScale,
-      showScale: SHOW_SCALE,
-      preferredZ: SHOW_PREFERRED_Z,
-      minZ: isGiantBaseSize(entry.baseSize) ? MIN_DEPTH_Z : SHOW_MIN_Z,
-      qrRect,
-      marginPx: QR_CLEARANCE_MARGIN_PX,
-    });
-  }
-
-  private computeLeaveTargetX(
-    z: number,
-    width: number,
-    scale: number,
-    exitDirection: 1 | -1,
-  ): number {
-    const distance = Math.max(0.1, this.camera.position.z - z);
-    const halfVisibleHeight =
-      distance * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const halfVisibleWidth = halfVisibleHeight * this.camera.aspect;
-    const offscreenMargin = width * scale * 0.75 + 0.6;
-    return exitDirection * (halfVisibleWidth + offscreenMargin);
-  }
-
-  private applyActiveStagePose(
-    entry: FishEntry,
-    item: Readonly<StageItem>,
-    qrRect: Readonly<ScreenRect> | null,
-    dt: number,
-  ): void {
-    const motionPose = entry.tankAnimal.pose;
-    const swimRotY = poseRotationY(motionPose, entry.facing);
-    const swimPose: StagePoseSnapshot = {
-      x: motionPose.x,
-      y: motionPose.y,
-      z: motionPose.z,
-      scale: 1,
-      rotationY: swimRotY,
-    };
-
-    const needsShow = item.phase === "arriving" || item.phase === "showing";
-    let showTarget: ShowPlacement;
-    if (needsShow) {
-      const desiredShowTarget = this.computeEntryShowPlacement(entry, qrRect);
-      showTarget =
-        entry.showTarget === null || dt <= 0
-          ? desiredShowTarget
-          : this.easeShowPlacement(entry.showTarget, desiredShowTarget, dt);
-      entry.showTarget = showTarget;
-    } else {
-      entry.showTarget = null;
-      showTarget = {
-        x: 0,
-        y: 0,
-        z: SHOW_PREFERRED_Z,
-        surfaceY: 4,
-        screenX: 0,
-        screenY: 0,
-        screenWidth: 0,
-        screenHeight: 0,
-      };
-    }
-
-    const isFloorAnimal = getMotionModule(entry.motionKind).staysOnFloor;
-    const pose = evaluateStagePose({
-      item,
-      swimPose,
-      showTarget,
-      fishHeight: entry.height * this.crowd * entry.fitScale,
-      joinFrom: entry.joinFrom,
-      leaveStart: null,
-      leaveTargetX: 0,
-      exitRotationY: swimRotY,
-      isFloorAnimal,
-    });
-
-    const isJoining =
-      item.phase === "swimming" &&
-      entry.joinFrom !== null &&
-      item.joinDuration > 0 &&
-      item.joinElapsed < item.joinDuration;
-
-    if (
-      item.phase === "swimming" &&
-      entry.joinFrom !== null &&
-      item.joinElapsed >= item.joinDuration
-    ) {
-      entry.joinFrom = null;
-    }
-
-    let activeTilt = 0;
-    let activeSquashX = 1;
-    let activeSquashY = 1;
-    if (item.phase === "swimming") {
-      if (isJoining) {
-        const joinEase = smoothstep(item.joinElapsed / item.joinDuration);
-        activeTilt = this.reducedMotion ? 0 : motionPose.tilt * joinEase;
-        activeSquashX = 1 + (motionPose.squash.x - 1) * joinEase;
-        activeSquashY = 1 + (motionPose.squash.y - 1) * joinEase;
-      } else {
-        activeTilt = this.reducedMotion ? 0 : motionPose.tilt;
-        activeSquashX = motionPose.squash.x;
-        activeSquashY = motionPose.squash.y;
-      }
-    }
-
-    const totalScale = this.crowd * entry.fitScale * pose.scaleMultiplier;
-    const bottomAnchorOffsetY =
-      item.phase === "swimming" && motionPose.anchorBottom
-        ? 0.5 * entry.height * totalScale * (1 - activeSquashY)
-        : 0;
-    const meshY = pose.y - bottomAnchorOffsetY;
-
-    entry.phase = item.phase;
-    entry.renderX = pose.x;
-    entry.renderY = meshY;
-    entry.renderZ = pose.z;
-    entry.renderStageScale = pose.scaleMultiplier;
-    entry.renderScale = totalScale;
-    entry.renderSquashY = activeSquashY;
-    entry.renderRotationY = entry.facing === "front" ? 0 : pose.rotationY;
-    entry.renderTilt = activeTilt;
-    entry.renderTurn =
-      entry.facing === "front"
-        ? 1
-        : item.phase === "swimming" && entry.joinFrom === null
-          ? motionPose.turn
-          : turnFromRotationY(
-              entry.renderRotationY,
-              entry.noseDir,
-              entry.facing,
-            );
-
-    entry.mesh.position.set(pose.x, meshY, pose.z);
-    entry.mesh.rotation.y = entry.renderRotationY;
-    entry.mesh.rotation.z = activeTilt;
-    entry.mesh.scale.set(
-      totalScale * activeSquashX,
-      totalScale * activeSquashY,
-      totalScale,
-    );
-    entry.mesh.visible = pose.visible;
-    entry.stageVisible = pose.visible;
-    entry.stageOpacity = pose.opacity;
-    entry.material.depthTest = !(
-      item.phase === "showing" && pose.z < MAX_DEPTH_Z + 0.01
-    );
-    this.applyMaterialOpacity(entry, pose.opacity);
-  }
-
-  private applyLeavingStagePose(
-    entry: FishEntry,
-    item: Readonly<StageItem>,
-  ): void {
-    const motionPose = entry.tankAnimal.pose;
-    const swimRotY = poseRotationY(motionPose, entry.facing);
-    const swimPose: StagePoseSnapshot = {
-      x: motionPose.x,
-      y: motionPose.y,
-      z: motionPose.z,
-      scale: 1,
-      rotationY: swimRotY,
-    };
-
-    const isFloorAnimal = getMotionModule(entry.motionKind).staysOnFloor;
-    const pose = evaluateStagePose({
-      item,
-      swimPose,
-      showTarget: {
-        x: 0,
-        y: 0,
-        z: SHOW_PREFERRED_Z,
-        surfaceY: 4,
-        screenX: 0,
-        screenY: 0,
-        screenWidth: 0,
-        screenHeight: 0,
-      },
-      fishHeight: entry.height * this.crowd * entry.fitScale,
-      joinFrom: null,
-      leaveStart: entry.leaveStart,
-      leaveTargetX: entry.leaveTargetX,
-      exitRotationY: exitRotationY(
-        item.exitDirection,
-        entry.noseDir,
-        entry.facing,
-        entry.motionKind,
-      ),
-      isFloorAnimal,
-    });
-
-    const totalScale = this.crowd * entry.fitScale * pose.scaleMultiplier;
-    entry.phase = "leaving";
-    entry.renderX = pose.x;
-    entry.renderY = pose.y;
-    entry.renderZ = pose.z;
-    entry.renderStageScale = pose.scaleMultiplier;
-    entry.renderScale = totalScale;
-    entry.renderSquashY = 1;
-    entry.renderRotationY = entry.facing === "front" ? 0 : pose.rotationY;
-    entry.renderTilt = 0;
-    entry.renderTurn = turnFromRotationY(
-      entry.renderRotationY,
-      entry.noseDir,
-      entry.facing,
-    );
-
-    entry.mesh.position.set(pose.x, pose.y, pose.z);
-    entry.mesh.rotation.y = entry.renderRotationY;
-    entry.mesh.rotation.z = 0;
-    entry.mesh.scale.setScalar(totalScale);
-    entry.mesh.visible = pose.visible;
-    entry.stageVisible = pose.visible;
-    entry.stageOpacity = pose.opacity;
-    entry.material.depthTest = true;
-    this.applyMaterialOpacity(entry, pose.opacity);
-  }
-
-  private spawnSplash(origin: Readonly<SplashOrigin>): void {
-    if (this.reducedMotion || this.disposed) {
-      return;
-    }
-
-    const spec = createSplashSpec(origin);
-    const group = new THREE.Group();
-    const ringGeo = new THREE.RingGeometry(0.76, 1.0, 64);
-    const dropGeo = new THREE.CircleGeometry(1.0, 14);
-    const bubbleGeo = new THREE.RingGeometry(0.55, 1.0, 64);
-
-    const ringMeshes: THREE.Mesh<
-      THREE.RingGeometry,
-      THREE.MeshBasicMaterial
-    >[] = spec.rings.map(() => {
-      const mat = new THREE.MeshBasicMaterial({
-        color: 0xe0f7ff,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      });
-      const mesh = new THREE.Mesh(ringGeo, mat);
-      mesh.rotation.x = Math.PI * 0.36;
-      mesh.renderOrder = SPLASH_RENDER_ORDER;
-      mesh.visible = false;
-      group.add(mesh);
-      return mesh;
-    });
-
-    const dropMeshes: THREE.Mesh<
-      THREE.CircleGeometry,
-      THREE.MeshBasicMaterial
-    >[] = spec.drops.map(() => {
-      const mat = new THREE.MeshBasicMaterial({
-        color: 0xf0f9ff,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      });
-      const mesh = new THREE.Mesh(dropGeo, mat);
-      mesh.renderOrder = SPLASH_RENDER_ORDER;
-      mesh.visible = false;
-      group.add(mesh);
-      return mesh;
-    });
-
-    const bubbleMeshes: THREE.Mesh<
-      THREE.RingGeometry,
-      THREE.MeshBasicMaterial
-    >[] = spec.bubbles.map(() => {
-      const mat = new THREE.MeshBasicMaterial({
-        color: 0xbae6fd,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      });
-      const mesh = new THREE.Mesh(bubbleGeo, mat);
-      mesh.renderOrder = SPLASH_RENDER_ORDER;
-      mesh.visible = false;
-      group.add(mesh);
-      return mesh;
-    });
-
-    const instance: SplashInstance = {
-      spec,
-      age: 0,
-      group,
-      ringGeo,
-      dropGeo,
-      bubbleGeo,
-      ringMeshes,
-      dropMeshes,
-      bubbleMeshes,
-    };
-
-    this.scene.add(group);
-    this.splashes.push(instance);
-    this.syncSplashMeshes(instance);
-  }
-
-  private syncSplashMeshes(instance: SplashInstance): boolean {
-    const evaluated = evaluateSplash(instance.spec, instance.age);
-    if (evaluated.done) {
-      return true;
-    }
-
-    for (let i = 0; i < evaluated.rings.length; i += 1) {
-      const ring = evaluated.rings[i];
-      const mesh = instance.ringMeshes[i];
-      mesh.visible = ring.visible;
-      if (ring.visible) {
-        mesh.position.set(ring.x, ring.y, ring.z);
-        mesh.scale.setScalar(ring.radius);
-        mesh.material.opacity = ring.opacity;
-      }
-    }
-
-    for (let i = 0; i < evaluated.drops.length; i += 1) {
-      const drop = evaluated.drops[i];
-      const mesh = instance.dropMeshes[i];
-      mesh.visible = drop.visible;
-      if (drop.visible) {
-        mesh.position.set(drop.x, drop.y, drop.z);
-        mesh.scale.setScalar(drop.radius);
-        mesh.material.opacity = drop.opacity;
-      }
-    }
-
-    for (let i = 0; i < evaluated.bubbles.length; i += 1) {
-      const bubble = evaluated.bubbles[i];
-      const mesh = instance.bubbleMeshes[i];
-      mesh.visible = bubble.visible;
-      if (bubble.visible) {
-        mesh.position.set(bubble.x, bubble.y, bubble.z);
-        mesh.scale.setScalar(bubble.radius);
-        mesh.material.opacity = bubble.opacity;
-      }
-    }
-
-    return false;
-  }
-
-  private updateSplashes(dt: number): void {
-    for (let i = this.splashes.length - 1; i >= 0; i -= 1) {
-      const instance = this.splashes[i];
-      instance.age = stepSplashAge(instance.age, dt);
-      const done = this.syncSplashMeshes(instance);
-      if (done) {
-        this.splashes.splice(i, 1);
-        this.disposeSplash(instance);
-      }
-    }
-  }
-
-  private disposeSplash(instance: SplashInstance): void {
-    this.scene.remove(instance.group);
-    instance.ringGeo.dispose();
-    instance.dropGeo.dispose();
-    instance.bubbleGeo.dispose();
-    for (const mesh of instance.ringMeshes) {
-      mesh.material.dispose();
-    }
-    for (const mesh of instance.dropMeshes) {
-      mesh.material.dispose();
-    }
-    for (const mesh of instance.bubbleMeshes) {
-      mesh.material.dispose();
-    }
-  }
-
-  private clearSplashes(): void {
-    const all = this.splashes.splice(0, this.splashes.length);
-    for (const instance of all) {
-      this.disposeSplash(instance);
-    }
-  }
-
   private insertByAddedOrder(entry: FishEntry): void {
     let insertAt = this.fishEntries.length;
     while (
@@ -2153,21 +1037,7 @@ export class DisplayScene {
     if (leaveResult.removedImmediately || !leaveResult.item) {
       this.disposeFishEntry(entry);
     } else {
-      entry.phase = "leaving";
-      entry.exitDirection = exitDir;
-      entry.leaveStart = {
-        x: entry.renderX,
-        y: entry.renderY,
-        z: entry.renderZ,
-        scale: entry.renderStageScale,
-        rotationY: entry.renderRotationY,
-      };
-      entry.leaveTargetX = this.computeLeaveTargetX(
-        entry.renderZ,
-        entry.width * entry.fitScale,
-        this.crowd,
-        exitDir,
-      );
+      setLeavePose(entry, exitDir, this.camera, this.crowd);
       this.leavingEntries.push(entry);
       this.leavingByInstanceId.set(entry.instanceId, entry);
     }
@@ -2206,8 +1076,8 @@ export class DisplayScene {
       step.releaseId !== null &&
       this.removeActiveEntryAndLeave(step.releaseId)
     ) {
-      this.updateNameTags(0);
-      this.updateRenderOrder();
+      this.nameTagLayer.updateNameTags(0, this.crowd, this.reducedMotion);
+      updateRenderOrder(this.fishEntries, this.leavingEntries);
       this.updateStatsOverlay(performance.now(), true);
       this.onCountChange?.();
       if (timed.releaseId !== null) this.onAnimalReleased?.([timed.releaseId]);
@@ -2239,20 +1109,7 @@ export class DisplayScene {
     }
     this.activeByInstanceId.delete(entry.instanceId);
     this.leavingByInstanceId.delete(entry.instanceId);
-    if (entry.tagMesh) {
-      this.scene.remove(entry.tagMesh);
-      entry.tagMesh = null;
-    }
-    if (entry.tagMaterial) {
-      entry.tagMaterial.dispose();
-      entry.tagMaterial = null;
-    }
-    if (entry.name !== null && !entry.tagReleased) {
-      entry.tagReleased = true;
-      this.nameTagPool.release(entry.name);
-    }
-    entry.tagAsset = null;
-    entry.tagPlacement = null;
+    this.nameTagLayer.free(entry);
     if (!entry.gpuDisposed) {
       this.scene.remove(entry.mesh);
       entry.geometry.dispose();
@@ -2261,137 +1118,6 @@ export class DisplayScene {
       entry.gpuDisposed = true;
     }
     entry.savedVisualState = null;
-  }
-
-  private updateNameTags(dt: number): void {
-    const namedEntries: FishEntry[] = [];
-    const inputs: NameTagInput[] = [];
-
-    const collect = (list: readonly FishEntry[]): void => {
-      for (let i = 0; i < list.length; i += 1) {
-        const entry = list[i];
-        if (entry.name === null || entry.tagAsset === null) {
-          continue;
-        }
-        namedEntries.push(entry);
-        inputs.push({
-          id: String(entry.instanceId),
-          name: entry.name,
-          x: entry.renderX,
-          y: entry.renderY,
-          z: entry.renderZ,
-          width: entry.width * entry.fitScale,
-          height: entry.height * entry.fitScale * entry.renderSquashY,
-          crowdScale: this.crowd,
-          stageScale: entry.renderStageScale,
-          phase: entry.phase,
-          shapeBounds: entry.shapeBounds,
-          widthToLetterRatio: entry.tagAsset.widthToLetterRatio,
-          stageVisible: entry.stageVisible,
-          stageOpacity: entry.stageOpacity,
-        });
-      }
-    };
-
-    collect(this.fishEntries);
-    collect(this.leavingEntries);
-
-    if (inputs.length === 0) {
-      if (this.nameTagState.entries.size > 0) {
-        this.nameTagState = createNameTagState();
-      }
-      return;
-    }
-
-    const env: NameTagEnvironment = {
-      viewportWidth: Math.max(1, window.innerWidth),
-      viewportHeight: Math.max(1, window.innerHeight),
-      cameraZ: this.camera.position.z,
-      cameraFovDeg: this.camera.fov,
-      minDepthZ: MIN_DEPTH_Z,
-      maxDepthZ: MAX_DEPTH_Z,
-      qrRect: this.getQrRect(),
-      reducedMotion: this.reducedMotion,
-    };
-
-    const result = stepNameTags(this.nameTagState, inputs, dt, env);
-    this.nameTagState = result.state;
-
-    for (let i = 0; i < namedEntries.length; i += 1) {
-      const entry = namedEntries[i];
-      const placement = result.placements.get(String(entry.instanceId)) ?? null;
-      entry.tagPlacement = placement;
-
-      if (!entry.tagMesh || !entry.tagMaterial || !entry.tagAsset) {
-        continue;
-      }
-      if (!placement || !placement.visible) {
-        entry.tagMesh.visible = false;
-        continue;
-      }
-
-      const quadHeightPx =
-        placement.letterHeight * entry.tagAsset.quadHeightToLetterRatio;
-      const quadWidthPx = quadHeightPx * entry.tagAsset.quadAspect;
-      const worldQuadWidth = quadWidthPx / placement.pxPerUnit;
-      const worldQuadHeight = quadHeightPx / placement.pxPerUnit;
-
-      entry.tagMesh.position.set(
-        placement.worldX,
-        placement.worldY,
-        placement.worldZ,
-      );
-      entry.tagMesh.rotation.set(0, 0, 0);
-      entry.tagMesh.scale.set(worldQuadWidth, worldQuadHeight, 1);
-      entry.tagMesh.visible = true;
-      entry.tagMaterial.opacity = placement.opacity;
-      entry.tagMaterial.depthTest = entry.material.depthTest;
-    }
-  }
-
-  private updateRenderOrder(): void {
-    const regular: FishEntry[] = [];
-    const arriving: FishEntry[] = [];
-    const showing: FishEntry[] = [];
-
-    for (const entry of this.fishEntries) {
-      if (entry.phase === "showing") {
-        showing.push(entry);
-      } else if (entry.phase === "arriving") {
-        arriving.push(entry);
-      } else {
-        regular.push(entry);
-      }
-    }
-    for (const entry of this.leavingEntries) {
-      regular.push(entry);
-    }
-
-    regular.sort((a, b) => a.renderZ - b.renderZ);
-    for (let i = 0; i < regular.length; i += 1) {
-      const baseOrder = i * 2;
-      regular[i].mesh.renderOrder = baseOrder;
-      const tagMesh = regular[i].tagMesh;
-      if (tagMesh) {
-        tagMesh.renderOrder = baseOrder + 1;
-      }
-    }
-    for (let i = 0; i < arriving.length; i += 1) {
-      const baseOrder = ARRIVING_RENDER_ORDER + i * 2;
-      arriving[i].mesh.renderOrder = baseOrder;
-      const tagMesh = arriving[i].tagMesh;
-      if (tagMesh) {
-        tagMesh.renderOrder = baseOrder + 1;
-      }
-    }
-    for (let i = 0; i < showing.length; i += 1) {
-      const baseOrder = SHOWING_RENDER_ORDER + i * 2;
-      showing[i].mesh.renderOrder = baseOrder;
-      const tagMesh = showing[i].tagMesh;
-      if (tagMesh) {
-        tagMesh.renderOrder = baseOrder + 1;
-      }
-    }
   }
 
   private getWaterViewport(): WaterViewport {
@@ -2458,7 +1184,7 @@ export class DisplayScene {
       this.reducedMotion,
     );
     if (this.reducedMotion) {
-      this.clearSplashes();
+      this.splashLayer.clear();
     }
     for (const entry of this.fishEntries) {
       entry.waveUniforms.uBend.value = this.reducedMotion
@@ -2522,7 +1248,7 @@ export class DisplayScene {
     // Per the WebGL spec, `gl.delete*` calls on a lost context are silent no-ops, whereas
     // disposing pre-loss resources after `webglcontextrestored` triggers Three.js's old
     // dispose listeners against the restored context and logs INVALID_OPERATION on WebKit.
-    this.clearSplashes();
+    this.splashLayer.clear();
 
     this.cancelImage();
     this.picture = null;
@@ -2534,151 +1260,22 @@ export class DisplayScene {
 
     this.waterScenery.dispose();
 
-    const allEntries = [...this.fishEntries, ...this.leavingEntries];
-    for (const entry of allEntries) {
-      if (entry.tagMesh) {
-        this.scene.remove(entry.tagMesh);
-        entry.tagMesh = null;
-      }
-      if (entry.tagMaterial) {
-        entry.tagMaterial.dispose();
-        entry.tagMaterial = null;
-      }
-      if (entry.gpuDisposed) {
-        continue;
-      }
-      entry.savedVisualState = {
-        visible: entry.mesh.visible,
-        opacity: entry.material.opacity,
-        depthTest: entry.material.depthTest,
-        position: entry.mesh.position.clone(),
-        rotation: entry.mesh.rotation.clone(),
-        scale: entry.mesh.scale.clone(),
-      };
-      this.scene.remove(entry.mesh);
-      entry.geometry.dispose();
-      entry.material.dispose();
-      entry.texture.dispose();
-      entry.gpuDisposed = true;
-    }
-
-    this.nameTagPool.releaseGpu();
+    releaseLostContextResources(
+      this.scene, this.fishEntries, this.leavingEntries, this.nameTagLayer,
+    );
   }
 
   private rebuildAfterContextRestore(): void {
     this.waterScenery = this.buildBackdrop();
 
-    const allEntries = [...this.fishEntries, ...this.leavingEntries];
-    for (const entry of allEntries) {
-      if (!entry.gpuDisposed) {
-        // Added while context was lost (never uploaded to WebGL, already in scene).
-        const wantPuffy = this.currentLook === "puffy";
-        const currentlyFlat =
-          !entry.isPuffyMaterial &&
-          entry.geometry instanceof THREE.PlaneGeometry;
-        if (wantPuffy === currentlyFlat) {
-          const prevVisible = entry.mesh.visible;
-          const prevOpacity = entry.material.opacity;
-          const prevDepthTest = entry.material.depthTest;
-          const prevPos = entry.mesh.position.clone();
-          const prevRot = entry.mesh.rotation.clone();
-          const prevScale = entry.mesh.scale.clone();
-
-          this.scene.remove(entry.mesh);
-          entry.geometry.dispose();
-          entry.material.dispose();
-
-          const { geometry, material, isPuffyMaterial } =
-            this.buildFishRenderables(
-              this.currentLook,
-              entry.alphaGrid,
-              entry.width,
-              entry.height,
-              entry.swimAxis,
-              entry.texture,
-              entry.waveUniforms,
-            );
-          const mesh = new THREE.Mesh(geometry, material);
-          mesh.rotation.order = "ZYX";
-          mesh.position.copy(prevPos);
-          mesh.rotation.copy(prevRot);
-          mesh.scale.copy(prevScale);
-          mesh.visible = prevVisible;
-
-          entry.geometry = geometry;
-          entry.material = material;
-          entry.isPuffyMaterial = isPuffyMaterial;
-          entry.isPuffyFading = false;
-          entry.mesh = mesh;
-          material.depthTest = prevDepthTest;
-          this.applyMaterialOpacity(entry, prevOpacity);
-          this.scene.add(mesh);
-        }
-        continue;
-      }
-
-      const saved = entry.savedVisualState;
-      const texture = createFishTexture(entry.textureSource);
-      const { geometry, material, isPuffyMaterial } = this.buildFishRenderables(
-        this.currentLook,
-        entry.alphaGrid,
-        entry.width,
-        entry.height,
-        entry.swimAxis,
-        texture,
-        entry.waveUniforms,
-      );
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.rotation.order = "ZYX";
-      if (saved) {
-        mesh.position.copy(saved.position);
-        mesh.rotation.copy(saved.rotation);
-        mesh.scale.copy(saved.scale);
-        mesh.visible = saved.visible;
-      }
-
-      entry.texture = texture;
-      entry.geometry = geometry;
-      entry.material = material;
-      entry.isPuffyMaterial = isPuffyMaterial;
-      entry.isPuffyFading = false;
-      entry.mesh = mesh;
-      entry.gpuDisposed = false;
-      entry.savedVisualState = null;
-
-      if (saved) {
-        material.depthTest = saved.depthTest;
-        this.applyMaterialOpacity(entry, saved.opacity);
-      }
-      this.scene.add(mesh);
-    }
-
-    this.nameTagPool.rebuildGpu();
-    const restoredTagGeo = this.nameTagPool.getGeometry();
-    for (const entry of allEntries) {
-      if (entry.name !== null && !entry.tagReleased && restoredTagGeo) {
-        const asset = this.nameTagPool.getAsset(entry.name);
-        if (asset && asset.texture) {
-          entry.tagAsset = asset;
-          if (!entry.tagMesh) {
-            const tagMaterial = createNameTagMaterial(asset.texture);
-            const tagMesh = new THREE.Mesh(restoredTagGeo, tagMaterial);
-            tagMesh.visible = false;
-            entry.tagMaterial = tagMaterial;
-            entry.tagMesh = tagMesh;
-            this.scene.add(tagMesh);
-          } else if (entry.tagMaterial) {
-            entry.tagMesh.geometry = restoredTagGeo;
-            entry.tagMaterial.map = asset.texture;
-            entry.tagMaterial.needsUpdate = true;
-          }
-        }
-      }
-    }
+    rebuildAfterContextRestore(
+      this.scene, this.fishEntries, this.leavingEntries, this.nameTagLayer,
+      this.currentLook,
+    );
 
     this.applyQualitySettings(true);
-    this.updateNameTags(0);
-    this.updateRenderOrder();
+    this.nameTagLayer.updateNameTags(0, this.crowd, this.reducedMotion);
+    updateRenderOrder(this.fishEntries, this.leavingEntries);
     this.renderer.render(this.scene, this.camera);
     this.updateStatsOverlay(performance.now(), true);
   }
@@ -2762,7 +1359,7 @@ export class DisplayScene {
         entry.baseSize,
       );
     }
-    this.updateNameTags(0);
+    this.nameTagLayer.updateNameTags(0, this.crowd, this.reducedMotion);
     if (!this.contextLost) {
       this.renderer.render(this.scene, this.camera);
     }
@@ -2840,19 +1437,7 @@ export class DisplayScene {
       for (const instanceId of stageStep.splashInstanceIds) {
         const entry = this.activeByInstanceId.get(instanceId);
         if (entry) {
-          const showTarget = this.computeEntryShowPlacement(entry, qrRect);
-          this.spawnSplash({
-            x: showTarget.x,
-            surfaceY: showTarget.surfaceY,
-            z: showTarget.z,
-            scale: Math.max(
-              0.8,
-              Math.min(
-                1.3,
-                (entry.width * this.crowd * entry.fitScale) / FISH_BASE_SIZE,
-              ),
-            ),
-          });
+          this.splashLayer.spawnForEntry(entry, qrRect, this.crowd, this.reducedMotion, this.disposed);
         }
       }
 
@@ -2892,32 +1477,9 @@ export class DisplayScene {
           continue;
         }
 
-        if (item.phase === "swimming" && entry.motionKind !== "swim") {
-          const motionWave = entry.tankAnimal.pose.bodyWave;
-          entry.wavePhase = motionWave.phase;
-          entry.waveUniforms.uWavePhase.value = entry.wavePhase;
-          entry.waveUniforms.uBend.value = entry.bend * motionWave.amplitude;
-          entry.waveUniforms.uAnchorBottom.value = motionWave.anchorBottom
-            ? 1
-            : 0;
-        } else {
-          const effectiveSpeed =
-            item.phase === "swimming"
-              ? entry.swimmer.speed *
-                turnSpeedFactor(entry.swimmer.turnProgress)
-              : 0.7;
-          if (!this.reducedMotion) {
-            entry.wavePhase = stepWavePhase(
-              entry.wavePhase,
-              effectiveSpeed,
-              dt,
-            );
-          }
-          entry.waveUniforms.uWavePhase.value = entry.wavePhase;
-          entry.waveUniforms.uBend.value = this.reducedMotion ? 0 : entry.bend;
-        }
+        updateActiveWave(entry, item, dt, this.reducedMotion);
 
-        this.applyActiveStagePose(entry, item, qrRect, dt);
+        applyActiveStagePose(this.camera, this.crowd, this.reducedMotion, entry, item, qrRect, dt);
       }
 
       if (swimmingEntries.length > 0 && !this.reducedMotion) {
@@ -2955,25 +1517,7 @@ export class DisplayScene {
               entry.width * this.crowd * entry.fitScale,
               entry.height * this.crowd * entry.fitScale,
             );
-            const swimmerInput = { ...entry.swimmer, bobAmplitude: 0 };
-            const stepped = stepTurningSwimmer(swimmerInput, stepDt, bounds);
-            const restored = {
-              ...stepped,
-              bobAmplitude: entry.swimmer.bobAmplitude,
-            };
-            entry.swimmer = restored;
-            entry.tankAnimal = {
-              ...entry.tankAnimal,
-              swimmer: restored,
-              pose: {
-                ...entry.tankAnimal.pose,
-                x: restored.x,
-                y: restored.y,
-                z: restored.z,
-                turn: restored.turn,
-                heading: restored.heading,
-              },
-            };
+            stepFadingSwimmer(entry, stepDt, bounds);
           } else {
             const area = getTankMotionAreaAtDepth(
               this.getTankEnvironment(null),
@@ -2981,36 +1525,18 @@ export class DisplayScene {
               entry.width * this.crowd * entry.fitScale,
               entry.height * this.crowd * entry.fitScale,
             );
-            const nextMotion = stepMotionState(
-              entry.tankAnimal.motionState,
-              dt,
-              area,
-              { reducedMotion: true },
-            );
-            entry.tankAnimal = {
-              ...entry.tankAnimal,
-              motionState: nextMotion,
-              pose: nextMotion.pose,
-            };
+            stepFadingMotion(entry, dt, area);
           }
         }
 
-        if (!this.reducedMotion) {
-          entry.wavePhase = stepWavePhase(
-            entry.wavePhase,
-            entry.swimmer.speed * 1.8,
-            dt,
-          );
-        }
-        entry.waveUniforms.uWavePhase.value = entry.wavePhase;
-        entry.waveUniforms.uBend.value = this.reducedMotion ? 0 : entry.bend;
+        updateLeavingWave(entry, dt, this.reducedMotion);
 
-        this.applyLeavingStagePose(entry, item);
+        applyLeavingStagePose(this.crowd, entry, item);
       }
 
-      this.updateSplashes(dt);
-      this.updateNameTags(dt);
-      this.updateRenderOrder();
+      this.splashLayer.update(dt);
+      this.nameTagLayer.updateNameTags(dt, this.crowd, this.reducedMotion);
+      updateRenderOrder(this.fishEntries, this.leavingEntries);
     }
 
     this.renderer.render(this.scene, this.camera);

@@ -24,7 +24,14 @@ Privacy page in `privacy/index.html` and home privacy link tested in `e2e/privac
 |---|---|
 | Start-up, wiring, keyboard keys, QR code | `src/display/main.ts` |
 | Aquarium photo, caption and download | `src/display/photo.ts`, `src/display/photo.test.ts`, `e2e/display-photo.spec.ts` |
-| Everything drawn with Three.js: adding and removing animals, the frame loop, lost graphics context | `src/display/scene.ts` (long: search for the method, don't read it all) |
+| Three.js scene, adding and removing animals, frame loop, resizing, quality and test hook | `src/display/scene.ts` |
+| Scene constants and animal state | `src/display/scene/constants.ts`, `src/display/scene/fishEntry.ts` |
+| Drawing image loading and data URLs | `src/display/scene/loadImage.ts` |
+| Flat and puffy meshes, textures, shaders and opacity | `src/display/scene/fishLook.ts` |
+| Stage poses, turning and draw order | `src/display/scene/stagePoses.ts`, `src/display/scene/renderOrder.ts` |
+| Splash meshes and name tag rendering | `src/display/scene/splashLayer.ts`, `src/display/scene/nameTagLayer.ts` |
+| Animal resources after graphics context loss | `src/display/scene/contextRecovery.ts` |
+| Scene import rules and graphics-free helper tests | `src/display/sceneImports.test.ts`, `src/display/sceneParts.test.ts` |
 | Which drawings are in the tank, asking the server | `src/display/tankSync.ts` |
 | Where animals swim, distance to each other and to the QR code | `src/display/tankMotion.ts`; turning: `src/display/turn.ts` |
 | How one kind moves (swim, crawl, jet, …) | `src/display/motions/index.ts` and one file per kind beside it |
