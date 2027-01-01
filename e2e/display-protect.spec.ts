@@ -129,9 +129,9 @@ test("protecting blocks N and clear, shows the message, and stays after a reload
     ),
   ).toEqual({ protect: true });
 
-  // Clear is disabled and says "Protected".
+  // Clear is disabled and keeps its name.
   await expect(clearButton).toBeDisabled();
-  await expect(clearButton).toHaveText("Protected");
+  await expect(clearButton).toHaveText("Clear all animals");
 
   // N starts no new tank and shows the message.
   await page.keyboard.press("Escape");
@@ -158,7 +158,7 @@ test("protecting blocks N and clear, shows the message, and stays after a reload
   await openMenu(page);
   await expect(protectSwitch).toHaveAttribute("aria-checked", "true");
   await expect(clearButton).toBeDisabled();
-  await expect(clearButton).toHaveText("Protected");
+  await expect(clearButton).toHaveText("Clear all animals");
   await page.keyboard.press("Escape");
   await page.keyboard.press("n");
   await expect(page.locator("#app")).toHaveAttribute(
@@ -188,7 +188,7 @@ test("one tap keeps protection, two taps end it, and then N starts a new tank", 
   await expect(protectSwitch).toContainText("Tap again to unprotect");
   await expect(protectSwitch).toHaveAttribute("aria-checked", "true");
   await expect(clearButton).toBeDisabled();
-  await expect(clearButton).toHaveText("Protected");
+  await expect(clearButton).toHaveText("Clear all animals");
 
   // The second tap ends the protection.
   await protectSwitch.click();
@@ -268,6 +268,43 @@ test("a drawing sent to a protected aquarium arrives", async ({ page }) => {
       timeout: patient(5_000),
     })
     .toEqual(["protected-arrival-1"]);
+});
+
+test("Protect turns off a half-finished Clear without clearing", async ({
+  page,
+}) => {
+  await page.goto("/display/?test=1");
+  await ready(page);
+
+  const sessionId = await getSessionId(page);
+  await submitDrawing(page, sessionId, "protect-cancel-1");
+  await expect
+    .poll(() => page.evaluate(() => window.__lc?.display?.ids() ?? []), {
+      timeout: patient(5_000),
+    })
+    .toEqual(["protect-cancel-1"]);
+
+  await openMenu(page);
+  const clearButton = page.getByTestId("clear-all-animals");
+  await expect(clearButton).toHaveText("Clear all animals");
+  await expect(clearButton).toBeEnabled();
+
+  // One press arms the confirmation.
+  await clearButton.click();
+  await expect(clearButton).toHaveText("Tap again to clear");
+
+  // Turning on Protect cancels the unfinished clear: the button keeps its
+  // name, stays disabled, and the animal is still there.
+  await page.getByTestId("protect").click();
+  await expect(page.getByTestId("protect")).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect(clearButton).toHaveText("Clear all animals");
+  await expect(clearButton).toBeDisabled();
+  expect(
+    await page.evaluate(() => window.__lc?.display?.ids() ?? []),
+  ).toEqual(["protect-cancel-1"]);
 });
 
 test("the whole menu is visible without scrolling and nothing overlaps at 1280x720 and 1024x768", async ({
