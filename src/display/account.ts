@@ -46,6 +46,8 @@ export function mountAccount(
   planError.setAttribute("role", "status");
   planError.hidden = true;
   const details = document.createElement("span");
+  const planLabel = document.createElement("span");
+  planLabel.className = "account-plan";
   const action = document.createElement("button");
   action.type = "button";
   action.className = "settings-fullscreen-button";
@@ -223,6 +225,7 @@ export function mountAccount(
       metadata?.given_name || metadata?.full_name || metadata?.name;
     const first = typeof name === "string" ? name.trim().split(/\s+/)[0] : "";
     details.textContent = first || session.user.email || "";
+    details.append(planLabel);
     showControls();
     action.disabled = false;
     action.textContent = "Sign out";
@@ -269,10 +272,9 @@ export function mountAccount(
       void change(false);
       const { plan } = await accountData(session);
       if (!active) return;
-      details.append(
+      planLabel.textContent =
         (details.textContent ? " · " : "") +
-          (plan === "premium" ? "Premium" : "Member"),
-      );
+        (plan === "premium" ? "Premium" : "Member");
     } catch {
       if (!session) return guest(failure);
       if (!active) return;

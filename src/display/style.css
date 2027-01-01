@@ -622,6 +622,15 @@ body.cursor-hidden * {
   margin: 0;
 }
 
+/* Reserve the same inline space for either plan, even when it wraps. */
+.account-plan {
+  display: inline-block;
+  width: 6em;
+  height: 1lh;
+  vertical-align: top;
+  white-space: pre;
+}
+
 .backdrop-button {
   right: 76px;
 }
