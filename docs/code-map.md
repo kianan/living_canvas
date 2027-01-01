@@ -56,6 +56,7 @@ Privacy page in `privacy/index.html` and home privacy link tested in `e2e/privac
 |---|---|
 | Shape of `theme.json`, drawings, templates | `src/shared/types.ts` |
 | Tank ids | `src/shared/session.ts` |
+| Password manager hints for both name fields | `src/shared/noPasswordManager.ts`, `src/shared/noPasswordManager.test.ts` |
 | Sending and receiving: cloud, local, Realtime | `src/shared/transport.ts`, `src/shared/transports/cloud.ts`, `src/shared/transports/local.ts`, `src/shared/transports/liveSignal.ts` |
 | `window.__lc` for browser tests | `src/shared/testHooks.ts` |
 

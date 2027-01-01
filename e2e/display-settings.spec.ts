@@ -311,6 +311,8 @@ test("AC4: typing Nemo's Lagoon FNLS updates title without triggering shortcuts,
   // Open settings and type into the aquarium name field using real keystrokes.
   await page.keyboard.press("s");
   await expect(menu).toBeVisible();
+  await expect(nameInput).toHaveAttribute("autocomplete", "off");
+  await expect(nameInput).toHaveAttribute("data-lpignore", "true");
   await nameInput.click();
   await page.keyboard.type("Nemo's Lagoon FNLS");
 

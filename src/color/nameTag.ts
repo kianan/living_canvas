@@ -1,4 +1,5 @@
 import { cleanName, MAX_ANIMAL_NAME_CHARS } from "../shared/animalName";
+import { noPasswordManager } from "../shared/noPasswordManager";
 import type { ColoringCanvas } from "./canvas/ColoringCanvas";
 import { createCheckIcon, createCloseIcon, createTagIcon } from "./icons";
 import type { NameSuggestionsStore } from "./nameSuggestions";
@@ -164,8 +165,7 @@ export function createNameTag({
     input.className = "name-panel-input";
     input.dataset.testid = "name-input";
     input.maxLength = MAX_ANIMAL_NAME_CHARS;
-    input.autocomplete = "off";
-    input.setAttribute("autocomplete", "off");
+    noPasswordManager(input);
     input.setAttribute("autocapitalize", "words");
     input.spellcheck = false;
     input.setAttribute("spellcheck", "false");
