@@ -17,6 +17,15 @@ body {
   color: #f8fafc;
 }
 
+.photo-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  background: white;
+  opacity: 0;
+}
+
 .scene-canvas {
   position: fixed;
   inset: 0;
@@ -435,7 +444,7 @@ html.qr-hidden .qr-card {
 }
 
 .settings-stay-option,
-.settings-fullscreen-button {
+:is(.settings-fullscreen-button, .settings-photo-button) {
   min-height: 48px;
   padding: 10px 12px;
   border-radius: 12px;
@@ -459,7 +468,7 @@ html.qr-hidden .qr-card {
 }
 
 .settings-stay-option:hover,
-.settings-fullscreen-button:hover {
+:is(.settings-fullscreen-button, .settings-photo-button):hover {
   background: rgba(255, 255, 255, 0.16);
 }
 
@@ -470,18 +479,22 @@ html.qr-hidden .qr-card {
 }
 
 .settings-stay-option:focus-visible,
-.settings-fullscreen-button:focus-visible {
+:is(.settings-fullscreen-button, .settings-photo-button):focus-visible {
   outline: 3px solid #7dd3fc;
   outline-offset: 2px;
 }
 
 .settings-actions {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: 8px;
   padding-top: 12px;
   margin-top: auto;
   border-top: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.settings-actions :is(.settings-photo-button, .settings-fullscreen-button) {
+  flex: 1 1 130px;
 }
 
 .settings-danger-button {
@@ -540,7 +553,7 @@ html.qr-hidden .qr-card {
   .settings-switch-track,
   .settings-switch-thumb,
   .settings-stay-option,
-  .settings-fullscreen-button,
+  :is(.settings-fullscreen-button, .settings-photo-button),
   .settings-danger-button {
     transition: none;
   }
