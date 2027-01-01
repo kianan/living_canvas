@@ -68,7 +68,9 @@ test("claimed aquariums reopen with their own animals and QR, and Protect blocks
   await expect(page.getByText("Saved to your account")).toBeVisible();
   const rows = await list(page);
   await expect(rows).toHaveCount(1);
-  await expect(rows).toContainText("1 drawing\nopen now", { useInnerText: true });
+  await expect(rows).toContainText("1 drawing\nopen now", {
+    useInnerText: true,
+  });
   await page.goto("/display/?test=1");
   await expect(qr).toHaveAttribute("src", image);
   await page.keyboard.press("s");
@@ -79,7 +81,9 @@ test("claimed aquariums reopen with their own animals and QR, and Protect blocks
   await expect(page.getByText("Saved to your account")).toBeVisible();
   await list(page);
   await expect(rows).toHaveCount(2);
-  await expect(rows.first()).toContainText("0 drawings\nopen now", { useInnerText: true });
+  await expect(rows.first()).toContainText("0 drawings\nopen now", {
+    useInnerText: true,
+  });
   const protect = page.getByTestId("protect");
   await protect.click();
   await expect(
@@ -332,4 +336,188 @@ test("a running display picks up seven guest places at the ten-minute check", as
   const ids: string[] = [];
   for (let i = 0; i < 7; i++) ids.push(await send(page, link));
   await expectAnimals(page, ids);
+});
+
+async function hold(
+  page: Page,
+  pattern: string,
+  reply?: ReturnType<typeof session>,
+) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const requested = page.waitForRequest(pattern);
+  await page.route(pattern, async (route) => {
+    await gate;
+    if (reply) await route.fulfill({ json: reply });
+    else await route.continue();
+  });
+  return async () => {
+    const request = await requested;
+    release();
+    await (await request.response())!.finished();
+  };
+}
+
+async function settings(page: Page, saved?: ReturnType<typeof session>) {
+  if (saved) {
+    await page.addInitScript(
+      (data) => localStorage.setItem("lc.auth", JSON.stringify(data)),
+      saved,
+    );
+  }
+  await page.goto("/display/");
+  await expect(page.getByTestId("qr")).toHaveAttribute("src", /^data:image/);
+  await page.keyboard.press("s");
+  return page.locator(".settings-account");
+}
+
+test("saved account shows its name before the plan without guest or failure flashes", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const forbidden = /Sign in with Google|Couldn't sign in/;
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of [...record.addedNodes, ...record.removedNodes]) {
+          if (forbidden.test(node.textContent ?? ""))
+            sessionStorage.setItem("accountFlash", node.textContent!);
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  const release = await hold(page, "**/api/me");
+  const account = await settings(page, session(randomUUID()));
+  const name = account.getByText("River", { exact: true });
+  await expect(name).toBeVisible();
+  const line = await name.elementHandle();
+  await expect(account.getByRole("button", { name: "Sign out" })).toBeEnabled();
+  await release();
+  await expect(
+    account.getByText("River · Member", { exact: true }),
+  ).toBeVisible();
+  expect(await line.textContent()).toBe("River · Member");
+  expect(
+    await page.evaluate(() => sessionStorage.getItem("accountFlash")),
+  ).toBeNull();
+});
+
+test("expired account shows only the spinner until token refresh finishes", async ({
+  page,
+}) => {
+  const saved = session(randomUUID());
+  const release = await hold(
+    page,
+    "**/auth/v1/token?grant_type=refresh_token",
+    saved,
+  );
+  const account = await settings(page, {
+    ...saved,
+    expires_at: saved.expires_at - 7200,
+  });
+  const spinner = account.getByRole("status", {
+    name: "Checking your account",
+  });
+  await expect(spinner).toBeVisible();
+  await expect(account.getByRole("button")).toHaveCount(0);
+  await release();
+  await expect(account.getByText(/^River/)).toBeVisible();
+  await expect(account.getByRole("button", { name: "Sign out" })).toBeEnabled();
+  await expect(spinner).toHaveCount(0);
+});
+
+for (const reducedMotion of ["reduce", "no-preference"] as const) {
+  test(`guest sees account progress while the script loads (motion: ${reducedMotion})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion });
+    const release = await hold(page, "**/account-*.js");
+    const account = await settings(page);
+    const spinner = account.getByRole("status", {
+      name: "Checking your account",
+    });
+    await expect(spinner).toBeVisible();
+    await expect(
+      account.getByRole("heading", { name: "Account" }),
+    ).toBeVisible();
+    if (reducedMotion === "reduce") {
+      await expect(account.getByText("Checking…")).toBeVisible();
+      expect(
+        await account.evaluate(
+          (el) => el.getAnimations({ subtree: true }).length,
+        ),
+      ).toBe(0);
+    } else {
+      await expect(spinner).toHaveCSS("width", "24px");
+    }
+    await release();
+    await expect(
+      account.getByRole("button", { name: "Sign in with Google" }),
+    ).toBeEnabled();
+    await expect(spinner).toHaveCount(0);
+  });
+}
+
+test("a late plan cannot restore a signed-out account", async ({ page }) => {
+  await page.route("**/auth/v1/logout?scope=local", (route) =>
+    route.fulfill({ status: 204 }),
+  );
+  const release = await hold(page, "**/api/me");
+  const account = await settings(page, session(randomUUID()));
+  await account.getByRole("button", { name: "Sign out" }).click();
+  await account.getByRole("button", { name: /Tap again/ }).click();
+  const guest = account.getByRole("button", { name: "Sign in with Google" });
+  await expect(guest).toBeEnabled();
+  await release();
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  await expect(guest).toBeEnabled();
+  await expect(account).not.toContainText(/River|Member|Sign out/);
+});
+
+test("account buttons stay in place while the plan and aquarium load", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1180, height: 688 });
+  const plan = await hold(page, "**/api/me");
+  const tank = await hold(page, "**/api/tank");
+  const account = await settings(page, session(randomUUID()));
+  const toggle = account.getByRole("button", { name: "My aquariums" });
+  const buttons = [
+    account.getByRole("button", { name: "Sign out" }),
+    toggle,
+    page.getByTestId("clear-all-animals"),
+  ];
+  const positions = () =>
+    Promise.all(
+      buttons.map((button) =>
+        button.evaluate((el) => {
+          const { x, y } = el.getBoundingClientRect();
+          return [x, y];
+        }),
+      ),
+    );
+  await expect(account.getByText("Checking this aquarium…")).toBeVisible();
+  await expect(toggle).toBeDisabled();
+  const initial = await positions();
+  async function checkPositions() {
+    const current = await positions();
+    current
+      .flat()
+      .forEach((value, i) =>
+        expect(Math.abs(value - initial.flat()[i])).toBeLessThanOrEqual(2),
+      );
+  }
+  await plan();
+  await expect(account.getByText("River · Member")).toBeVisible();
+  await checkPositions();
+  await tank();
+  await expect(toggle).toBeEnabled();
+  await expect(account.getByText("Saved to your account")).toBeVisible();
+  await checkPositions();
 });

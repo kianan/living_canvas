@@ -35,6 +35,7 @@ import {
 } from "./settings";
 import { createDisplaySettingsMenu } from "./settingsMenu";
 import { isTypingTarget } from "./settingsVisibility";
+import { accountLoading } from "./accountLoading";
 import { signInShown, takeSignInTank } from "./showSignIn";
 import { DisplayTankSync } from "./tankSync";
 import { createWakeLockController } from "./wakeLock";
@@ -357,10 +358,11 @@ let accountControls:
 function loadAccount() {
   if (!account || accountLoaded) return;
   accountLoaded = true;
+  const loading = accountLoading(account);
   void import("./account")
     .then(({ mountAccount }) => {
       accountControls = mountAccount(
-        account,
+        loading,
         callback,
         showSignIn,
         startNewTank,
