@@ -39,6 +39,7 @@ export interface DisplaySettingsMenuOptions {
   readonly showQrSettings?: ShowQrSettingsStore;
   readonly protectSettings?: ProtectSettingsStore;
   readonly staySettings?: AnimalsStaySettingsStore;
+  readonly photoButton?: HTMLButtonElement;
   readonly animalCount?: HTMLElement;
   readonly account?: HTMLElement;
   readonly onOpen?: () => void;
@@ -363,6 +364,7 @@ export function createDisplaySettingsMenu(
   const actionsSection = document.createElement("div");
   actionsSection.className = "settings-actions";
 
+  if (options.photoButton) actionsSection.append(options.photoButton);
   const fullscreen = createFullscreenButton(() => close());
   if (fullscreen) {
     actionsSection.append(fullscreen.button);

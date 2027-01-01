@@ -33,6 +33,7 @@ import {
   getAnimalsStayDurationMs,
   resolveAquariumHeading,
 } from "./settings";
+import { createPhotoButton } from "./photo";
 import { createDisplaySettingsMenu } from "./settingsMenu";
 import { isTypingTarget } from "./settingsVisibility";
 import { signInShown, takeSignInTank } from "./showSignIn";
@@ -442,7 +443,12 @@ const planTimer = cloud
   ? window.setInterval(refreshPlan, 10 * 60_000)
   : undefined;
 
+const photo = createPhotoButton(
+  () => activeScene?.capture() ?? Promise.resolve(null),
+  heading,
+);
 const settingsMenu = createDisplaySettingsMenu({
+  photoButton: photo.button,
   animalCount,
   account,
   onOpen: showSignIn || callback ? loadAccount : undefined,
@@ -588,6 +594,8 @@ const handleKeyDown = (event: KeyboardEvent): void => {
     settingsMenu.nextBackdrop();
   } else if (key === "l") {
     activeScene?.toggleLook();
+  } else if (key === "p") {
+    void photo.takePhoto();
   } else if (key === "f") {
     void toggleFullscreen();
   } else if (key === "s") {
@@ -611,6 +619,7 @@ const handlePageHide = (): void => {
   unsubscribeProtectSettings();
   unsubscribeStaySettings();
   hideProtectedMessage();
+  photo.dispose();
   settingsMenu.dispose();
   pointerHider.dispose();
   wakeLock.dispose();

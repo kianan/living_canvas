@@ -23,6 +23,7 @@ Privacy page in `privacy/index.html` and home privacy link tested in `e2e/privac
 | To change… | Open |
 |---|---|
 | Start-up, wiring, keyboard keys, QR code | `src/display/main.ts` |
+| Aquarium photo, caption and download | `src/display/photo.ts`, `src/display/photo.test.ts`, `e2e/display-photo.spec.ts` |
 | Everything drawn with Three.js: adding and removing animals, the frame loop, lost graphics context | `src/display/scene.ts` (long: search for the method, don't read it all) |
 | Which drawings are in the tank, asking the server | `src/display/tankSync.ts` |
 | Where animals swim, distance to each other and to the QR code | `src/display/tankMotion.ts`; turning: `src/display/turn.ts` |

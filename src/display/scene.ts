@@ -1481,6 +1481,23 @@ export class DisplayScene {
     return this.currentLook;
   }
 
+  capture(): Promise<Blob | null> {
+    if (this.disposed || this.contextLost) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      try {
+        // Start the snapshot before the browser discards the drawing buffer.
+        this.renderer.render(this.scene, this.camera);
+        if (this.renderer.getContext().isContextLost()) {
+          resolve(null);
+          return;
+        }
+        this.renderer.domElement.toBlob(resolve, "image/png");
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
   rendererInfo(): DisplayRendererInfo {
     return {
       geometries: this.renderer.info.memory.geometries,
