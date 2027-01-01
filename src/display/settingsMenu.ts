@@ -1,3 +1,4 @@
+import { noPasswordManager } from "../shared/noPasswordManager";
 import type { Backdrop } from "../shared/types";
 import { createBackdropPanel } from "./backdropPanel";
 import { createFullscreenButton } from "./fullscreenButton";
@@ -207,7 +208,7 @@ export function createDisplaySettingsMenu(
   nameInput.type = "text";
   nameInput.maxLength = MAX_AQUARIUM_NAME_LENGTH;
   nameInput.placeholder = "Aquarium";
-  nameInput.autocomplete = "off";
+  noPasswordManager(nameInput);
   nameInput.spellcheck = false;
   nameInput.value = settings.get().aquariumName;
 

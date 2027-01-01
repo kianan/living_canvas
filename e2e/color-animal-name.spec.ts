@@ -550,6 +550,7 @@ test("AC4: X and Escape change nothing, Enter confirms, no stroke draws while pa
   const input = page.getByTestId("name-input");
   await expect(dialog).toBeVisible();
   await expect(input).toHaveAttribute("autocomplete", "off");
+  await expect(input).toHaveAttribute("data-lpignore", "true");
   await expect(input).toHaveAttribute("autocapitalize", "words");
   await expect(input).toHaveAttribute("spellcheck", "false");
   await expect(input).toHaveAttribute("enterkeyhint", "done");
