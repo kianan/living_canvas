@@ -622,6 +622,15 @@ body.cursor-hidden * {
   margin: 0;
 }
 
+/* Reserve the same inline space for either plan, even when it wraps. */
+.account-plan {
+  display: inline-block;
+  width: 6em;
+  height: 1lh;
+  vertical-align: top;
+  white-space: pre;
+}
+
 .backdrop-button {
   right: 76px;
 }
@@ -745,4 +754,26 @@ body.cursor-hidden * {
 .account-confirm button:disabled {
   opacity: 0.55;
   cursor: default;
+}
+
+.settings-account:has(.account-loading) {
+  min-height: 104px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .account-loading {
+    width: 24px;
+    height: 24px;
+    font-size: 0;
+    border: 3px solid rgba(186, 230, 253, 0.3);
+    border-top-color: #bae6fd;
+    border-radius: 50%;
+    animation: account-spin 0.8s linear infinite;
+  }
+}
+
+@keyframes account-spin {
+  to {
+    transform: rotate(1turn);
+  }
 }

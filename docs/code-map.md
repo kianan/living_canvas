@@ -36,7 +36,7 @@ Privacy page in `privacy/index.html` and home privacy link tested in `e2e/privac
 | Painted backdrop effects | `src/display/water/drift.ts`, `src/display/water/twinkle.ts`, `src/display/water/glow.ts` and their adjacent `…Math.ts` files. Shared renderer in `src/display/water/softSpots.ts`. Tests in `src/display/water/pictureEffects.test.ts` and `e2e/display-picture-effects.spec.ts` |
 | Settings: the menu, the saved values, when the round buttons show | `src/display/settingsMenu.ts`, `src/display/settings.ts`, `src/display/settingsVisibility.ts` |
 | My aquariums and claiming | `src/display/account.ts`, `src/display/registerTank.ts`, `src/display/claim.test.ts`, `e2e/cloud/aquariums.spec.ts` |
-| Google sign-in | `src/display/account.ts`, `src/display/showSignIn.ts` |
+| Google sign-in and loading state | `src/display/accountLoading.ts`, `src/display/account.ts`, `src/display/showSignIn.ts` |
 | Opening an aquarium by its link, "Protect" | `src/display/openByLink.ts` |
 | Speed: quality steps, picture sizes | `src/display/quality.ts`, `src/display/textureScale.ts` |
 

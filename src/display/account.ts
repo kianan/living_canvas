@@ -1,6 +1,7 @@
 import { AuthClient, type Session } from "@supabase/supabase-js";
 import { me } from "../shared/me";
 import type { SessionStorage } from "../shared/session";
+import type { accountLoading } from "./accountLoading";
 import { deletionControls } from "./deleteData";
 import { registerTank } from "./registerTank";
 import { rememberSignInTank } from "./showSignIn";
@@ -31,7 +32,7 @@ function createAuth() {
 }
 
 export function mountAccount(
-  section: HTMLElement,
+  { section, show }: ReturnType<typeof accountLoading>,
   callback: { code: string | null; flowId?: string } | null,
   showSignIn: boolean,
   newTank: () => Promise<void>,
@@ -41,11 +42,12 @@ export function mountAccount(
   openTank: (id: string) => void,
   refreshPlan: () => void,
 ) {
-  section.className = "settings-field settings-account";
-  const title = document.createElement("h3");
-  title.className = "settings-label";
-  title.textContent = "Account";
+  const planError = document.createElement("span");
+  planError.setAttribute("role", "status");
+  planError.hidden = true;
   const details = document.createElement("span");
+  const planLabel = document.createElement("span");
+  planLabel.className = "account-plan";
   const action = document.createElement("button");
   action.type = "button";
   action.className = "settings-fullscreen-button";
@@ -70,15 +72,9 @@ export function mountAccount(
       void auth?.signOut({ scope: "local" });
     },
   );
-  section.replaceChildren(
-    title,
-    details,
-    action,
-    deletion.links,
-    message,
-    toggle,
-    list,
-  );
+  function showControls() {
+    show(details, action, deletion.links, planError, message, toggle, list);
+  }
 
   let active: Session | null = null;
   let revision = 0;
@@ -163,13 +159,13 @@ export function mountAccount(
     reset();
     const version = ++revision;
     toggle.disabled = true;
-    message.hidden = true;
+    toggle.hidden = false;
+    message.hidden = false;
+    message.textContent = "Checking this aquarium…";
     const owned = await registerTank(storage, id, fresh, session.access_token);
     if (version !== revision) return;
     refreshPlan();
-    toggle.hidden = false;
     toggle.disabled = false;
-    message.hidden = false;
     message.textContent =
       owned === undefined
         ? "Couldn't check this aquarium. Try again."
@@ -197,6 +193,9 @@ export function mountAccount(
       action.disabled = true;
       return;
     }
+    planError.hidden = true;
+    planError.textContent = "";
+    showControls();
     details.textContent = "For grown-ups. Children don't need an account.";
     message.textContent = error;
     message.hidden = !error;
@@ -218,20 +217,16 @@ export function mountAccount(
     };
   }
 
-  function signedIn(session: Session, plan?: string) {
+  function signedIn(session: Session) {
     section.hidden = false;
     deletion.signedIn(true);
     const metadata = session.user.user_metadata;
     const name: unknown =
       metadata?.given_name || metadata?.full_name || metadata?.name;
     const first = typeof name === "string" ? name.trim().split(/\s+/)[0] : "";
-    details.textContent = [first || session.user.email, plan]
-      .filter(Boolean)
-      .join(" · ");
-    if (!plan) {
-      message.hidden = false;
-      message.textContent = failure;
-    }
+    details.textContent = first || session.user.email || "";
+    details.append(planLabel);
+    showControls();
     action.disabled = false;
     action.textContent = "Sign out";
     action.onclick = () => {
@@ -273,19 +268,21 @@ export function mountAccount(
       session = result.data.session;
       if (!session) return guest(callback ? failure : "");
       active = session;
+      signedIn(session);
       void change(false);
       const { plan } = await accountData(session);
       if (!active) return;
-      signedIn(session, plan === "premium" ? "Premium" : "Member");
+      planLabel.textContent =
+        (details.textContent ? " · " : "") +
+        (plan === "premium" ? "Premium" : "Member");
     } catch {
-      if (session && active) signedIn(session);
-      else if (session) return;
-      else guest(failure);
+      if (!session) return guest(failure);
+      if (!active) return;
+      planError.textContent = failure;
+      planError.hidden = false;
     }
   }
 
-  guest();
-  action.disabled = true;
   void restore();
   return { reset, protect, change };
 }
