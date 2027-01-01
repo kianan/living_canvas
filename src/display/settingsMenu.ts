@@ -32,7 +32,6 @@ export const CLEAR_BUTTON_CONFIRM_LABEL = "Tap again to clear";
 export const UNPROTECT_CONFIRM_MS = 4_000;
 export const PROTECT_BUTTON_LABEL = "Protect this aquarium";
 export const PROTECT_BUTTON_CONFIRM_LABEL = "Tap again to unprotect";
-export const PROTECTED_CLEAR_LABEL = "Protected";
 
 export interface DisplaySettingsMenuOptions {
   readonly container: HTMLElement;
@@ -412,7 +411,7 @@ export function createDisplaySettingsMenu(
       clearConfirming = false;
       clearButton.disabled = true;
       clearButton.classList.remove("is-confirming");
-      clearButton.textContent = PROTECTED_CLEAR_LABEL;
+      clearButton.textContent = CLEAR_BUTTON_LABEL;
       return;
     }
     clearButton.disabled = false;
