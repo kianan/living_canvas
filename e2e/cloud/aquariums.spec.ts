@@ -521,3 +521,34 @@ test("account buttons stay in place while the plan and aquarium load", async ({
   await expect(account.getByText("Saved to your account")).toBeVisible();
   await checkPositions();
 });
+
+test("account buttons stay in place when the plan follows an email address", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1180, height: 688 });
+  const release = await hold(page, "**/api/me");
+  const email = "alexandra.montgomery.williams@example.com";
+  const saved = session(randomUUID());
+  const user = { id: saved.user.id, email, user_metadata: { full_name: "" } };
+  const account = await settings(page, { ...saved, user });
+  await expect(account.getByText(email, { exact: true })).toBeVisible();
+  const buttons = [
+    account.getByRole("button", { name: "Sign out" }),
+    account.getByRole("button", { name: "My aquariums" }),
+    page.getByTestId("clear-all-animals"),
+  ];
+  await expect(buttons[1]).toBeEnabled();
+  const positions = () =>
+    Promise.all(
+      buttons.map((button) =>
+        button.evaluate((el) => el.getBoundingClientRect().y),
+      ),
+    );
+  const before = await positions();
+  await release();
+  await expect(account.getByText(email + " · Member")).toBeVisible();
+  const after = await positions();
+  for (const [i, y] of after.entries()) {
+    expect.soft(Math.abs(y - before[i])).toBeLessThanOrEqual(2);
+  }
+});
