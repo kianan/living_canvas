@@ -106,9 +106,9 @@ Goal: every animal has a name, and the tank looks after itself all evening.
 | tank-16 ✅ | Settings in the middle of the screen, in two columns; the X always in view | member-04, member-15 |
 | tank-17 ✅ | Two-column settings: space beside the line, tests | tank-16 |
 | tank-18 ✅ | Two-column settings on a phone: nothing overlaps | tank-17 |
-| tank-19 🤖 | Settings: a spinner until we know who is signed in, no flash of "Sign in" | member-09 |
+| tank-19 ✅ | Settings: a spinner until we know who is signed in, no flash of "Sign in" | member-09 |
 | tank-20 ✅ | "Clear all animals" keeps its name on a protected aquarium | tank-18 |
-| tank-21 🤖 | No password manager icon in the name fields | tank-18 |
+| tank-21 ✅ | No password manager icon in the name fields | tank-18 |
 | tank-22 🤖 | Account tests don't share one made-up person (tests only) | member-09 |
 
 **Tank Keeper demo:** name a turtle, watch it swim with its name, and find a fresh tank an hour later.
@@ -165,7 +165,7 @@ Goal: small comforts for the family. The tickets don't depend on each other, exc
 | finish-02 ✅ | Surprise me | — |
 | finish-03 🤖 | Keep my picture | — |
 | finish-04 ✅🧑 | An icon on the home screen | — |
-| finish-05 🤖 | A photo of the aquarium | finish-01 |
+| finish-05 ✅ | A photo of the aquarium | finish-01 |
 | finish-06 ✅ | Open an aquarium by its link | finish-01 |
 | finish-07 ✅🧑 | Full screen with one tap (works on the Samsung projector?) | — |
 | ~~finish-08~~ | Choose a background: replaced by Backdrops, back-01 | — |
