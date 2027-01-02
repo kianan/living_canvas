@@ -102,14 +102,14 @@ Goal: every animal has a name, and the tank looks after itself all evening.
 | tank-12 ✅ | A reliable test for the wagging tail (non-gating) | tank-13 |
 | tank-13 ✅ | Gating tests, and non-gating ones that only leave a record | — |
 | tank-14 ✅ | No rude names on the big screen (first ticket by the local model) | tank-03 |
-| tank-15 🤖 | Split `scene.ts` into smaller files; nothing on the screen changes | back-01, back-03 |
+| tank-15 ✅ | Split `scene.ts` into smaller files; nothing on the screen changes | back-01, back-03 |
 | tank-16 ✅ | Settings in the middle of the screen, in two columns; the X always in view | member-04, member-15 |
 | tank-17 ✅ | Two-column settings: space beside the line, tests | tank-16 |
 | tank-18 ✅ | Two-column settings on a phone: nothing overlaps | tank-17 |
 | tank-19 ✅ | Settings: a spinner until we know who is signed in, no flash of "Sign in" | member-09 |
 | tank-20 ✅ | "Clear all animals" keeps its name on a protected aquarium | tank-18 |
 | tank-21 ✅ | No password manager icon in the name fields | tank-18 |
-| tank-22 🤖 | Account tests don't share one made-up person (tests only) | member-09 |
+| tank-22 ✅ | Account tests don't share one made-up person (tests only) | member-09 |
 
 **Tank Keeper demo:** name a turtle, watch it swim with its name, and find a fresh tank an hour later.
 
