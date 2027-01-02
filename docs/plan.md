@@ -110,7 +110,7 @@ Goal: every animal has a name, and the tank looks after itself all evening.
 | tank-20 ✅ | "Clear all animals" keeps its name on a protected aquarium | tank-18 |
 | tank-21 ✅ | No password manager icon in the name fields | tank-18 |
 | tank-22 ✅ | Account tests don't share one made-up person (tests only) | member-09 |
-| tank-23 🤖 | The sent-message test scribbles less, so it stops timing out (tests only) | — |
+| tank-23 ✅ | The sent-message test scribbles less, so it stops timing out (tests only) | — |
 
 **Tank Keeper demo:** name a turtle, watch it swim with its name, and find a fresh tank an hour later.
 
