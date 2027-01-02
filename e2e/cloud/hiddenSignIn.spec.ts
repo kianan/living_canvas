@@ -15,7 +15,7 @@ async function seedAccount(page: Page) {
     localStorage.setItem(
       "lc.auth",
       JSON.stringify({
-        access_token: "pretend-access",
+        access_token: "pretend-access-" + id,
         refresh_token: "pretend-refresh",
         expires_at: Math.floor(Date.now() / 1000) + 3600,
         token_type: "bearer",

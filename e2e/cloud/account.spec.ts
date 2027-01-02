@@ -24,7 +24,7 @@ async function pretendGoogle(page: Page, cancel = false) {
     ).toBe(challenge);
     await route.fulfill({
       json: {
-        access_token: "pretend-access",
+        access_token: "pretend-access-" + randomUUID(),
         refresh_token: "pretend-refresh",
         expires_in: 3600,
         token_type: "bearer",
