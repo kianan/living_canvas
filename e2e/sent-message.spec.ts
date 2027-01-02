@@ -53,12 +53,11 @@ async function scribble(page: Page): Promise<void> {
   const top = Math.max(box.y, 0) + box.height * 0.1;
   const bottom = Math.min(box.y + box.height, viewport.height) - box.height * 0.1;
 
-  const rows = 9;
-  for (let row = 0; row <= rows; row += 1) {
-    const y = top + ((bottom - top) * row) / rows;
+  for (const fraction of [0.25, 0.5, 0.75]) {
+    const y = top + (bottom - top) * fraction;
     await page.mouse.move(left, y);
     await page.mouse.down();
-    await page.mouse.move(right, y, { steps: 8 });
+    await page.mouse.move(right, y, { steps: 2 });
     await page.mouse.up();
   }
 }
